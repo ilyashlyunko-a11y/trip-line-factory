@@ -123,7 +123,7 @@ async function statusText(env: Env) {
   const queued = await env.DB.prepare("SELECT COUNT(*) n FROM articles WHERE status IN ('queued','needs_review')").first<any>();
   const images = await env.DB.prepare("SELECT COUNT(*) n FROM image_batches WHERE status='pending_review'").first<any>();
   const topics = await env.DB.prepare("SELECT COUNT(*) n FROM topic_proposal_groups WHERE status='pending'").first<any>();
-  return `🟢 Dzen AI Factory Cloud\n\nТем ждут твоего выбора: ${Number(topics?.n||0)}\n` +
+  return `🟢 Trip Line Cloud\n\nТем ждут твоего выбора: ${Number(topics?.n||0)}\n` +
     `Статей в очереди: ${Number(queued?.n||0)}\nНаборов изображений ждут решения: ${Number(images?.n||0)}\n\n${await quota(env)}`;
 }
 
@@ -301,6 +301,65 @@ async function handleImageSetDecision(env: Env, chat: string, batchId: number, a
   return send(env,chat,`✅ Набор #${batchId} принят. Запускаю DOCX/ZIP для статьи #${batch.article_id}.`,mainMenu());
 }
 
+async function handleFinalizeCommand(env: Env, chat: string, text: string) {
+  const parts = text.trim().split(/\s+/);
+  const articleArg = parts[1] || "";
+  const batchArg = parts[2] || "";
+
+  const articleId = Number(articleArg);
+  if (!articleArg || !Number.isFinite(articleId) || articleId <= 0) {
+    return send(env, chat, "Использование: /finalize <article_id> [batch_id]\nПример: /finalize 1 3\nЕсли batch_id не указан — возьму последний батч по статье.", mainMenu());
+  }
+
+  const article = await env.DB.prepare("SELECT id, headline FROM articles WHERE id=?").bind(articleId).first<any>();
+  if (!article) {
+    return send(env, chat, `❌ Статья #${articleId} не найдена в базе.`, mainMenu());
+  }
+
+  let batch: any = null;
+  if (batchArg) {
+    const batchId = Number(batchArg);
+    if (!Number.isFinite(batchId) || batchId <= 0) {
+      return send(env, chat, "batch_id должен быть положительным числом.", mainMenu());
+    }
+    batch = await env.DB.prepare(
+      "SELECT id, article_id, status, source_run_id, artifact_name FROM image_batches WHERE id=? AND article_id=?"
+    ).bind(batchId, articleId).first<any>();
+    if (!batch) {
+      return send(env, chat, `❌ Набор #${batchId} не найден для статьи #${articleId}.`, mainMenu());
+    }
+  } else {
+    batch = await env.DB.prepare(
+      "SELECT id, article_id, status, source_run_id, artifact_name FROM image_batches WHERE article_id=? ORDER BY CASE WHEN status='approved' THEN 0 ELSE 1 END, id DESC LIMIT 1"
+    ).bind(articleId).first<any>();
+    if (!batch) {
+      return send(env, chat, `❌ Для статьи #${articleId} ещё нет ни одного набора изображений.`, mainMenu());
+    }
+  }
+
+  if (batch.status !== "approved") {
+    return send(env, chat, `⚠️ Набор #${batch.id} имеет статус «${batch.status}». Пересобрать пакет можно только для approved-набора. Сначала одобри его в сообщении с картинками.`, mainMenu());
+  }
+
+  const dispatched = await dispatchWorkflow(env, "finalize-image-package.yml", {
+    article_id: String(articleId),
+    batch_id: String(batch.id),
+    source_run_id: String(batch.source_run_id || ""),
+    artifact_name: String(batch.artifact_name || ""),
+  });
+
+  if (!dispatched.ok) {
+    return send(env, chat, `❌ Не удалось запустить пересборку пакета. GitHub API: ${dispatched.status}.\n${dispatched.message || ""}`, mainMenu());
+  }
+
+  return send(
+    env,
+    chat,
+    `🔄 Пересборка пакета запущена.\nСтатья: #${articleId} — ${article.headline}\nНабор: #${batch.id}\n\nПосле завершения workflow в чат придут обновлённые DOCX и ZIP с новыми подписями.`,
+    mainMenu()
+  );
+}
+
 async function handleDeleteArticle(env: Env, chat: string, id: number, messageId?: number) {
   const a = await getArticle(env,id);
   if (!a) return send(env,chat,"Материал не найден.",mainMenu());
@@ -344,7 +403,7 @@ async function handleCallback(env: Env, chat: string, data: string, callbackId: 
   const regenSet = /^imageset_regen:(\d+)$/.exec(data);
   if (regenSet) return handleImageSetDecision(env,chat,Number(regenSet[1]),"regen",messageId);
 
-  if (data === "menu") return send(env,chat,"🤖 Dzen AI Factory Cloud\nУправление фабрикой:",mainMenu());
+  if (data === "menu") return send(env,chat,"✈️ Trip Line Cloud\nУправление фабрикой:",mainMenu());
   if (data === "queue") { const q=await queueView(env); return send(env,chat,q.text,q.keyboard); }
   if (data === "analytics") return send(env,chat,await analytics(env),mainMenu());
   if (data === "strategy") return send(env,chat,await strategy(env),mainMenu());
@@ -404,7 +463,7 @@ async function handleUpdate(env: Env, u: TgUpdate) {
   const allowed=String(env.TELEGRAM_CHAT_ID||"").trim(); if (allowed && chat!==allowed) return;
   if (["/start","/help","/menu"].includes(text)) {
     await env.DB.prepare("DELETE FROM settings WHERE key=?").bind(`custom_topic_state:${chat}`).run();
-    return send(env,chat,"🤖 Dzen AI Factory Cloud\nУправление фабрикой:",mainMenu());
+    return send(env,chat,"✈️ Trip Line Cloud\nУправление фабрикой:\n\n/generate — подобрать темы\n/topic — своя тема\n/finalize <article_id> [batch_id] — пересобрать DOCX/ZIP",mainMenu());
   }
   if (text==="/topic") return beginCustomTopic(env,chat);
   if (await customTopicPending(env,chat)) return handleCustomTopicText(env,chat,text);
@@ -416,6 +475,9 @@ async function handleUpdate(env: Env, u: TgUpdate) {
   if (text==="/generate") {
     const r=await dispatchWorkflow(env,"dzen-cloud.yml",{trigger_source:"telegram-worker"});
     return send(env,chat,r.ok?"🧭 Подбор тем запущен. Статья начнётся только после твоего выбора.":`❌ Запуск не удался. GitHub API: ${r.status}.`,mainMenu());
+  }
+  if (text === "/finalize" || text.startsWith("/finalize ")) {
+    return handleFinalizeCommand(env, chat, text);
   }
   return send(env,chat,"Команда не распознана. Используй меню:",mainMenu());
 }
@@ -430,6 +492,7 @@ export default {
       control_secret_configured:Boolean(env.CONTROL_SECRET),
       workflow_trigger_configured:Boolean(env.WORKFLOW_TRIGGER_TOKEN),
       d1_configured:Boolean(env.DB), image_set_approval:true, topic_approval:true, custom_topic:true, queue_delete:true,
+      finalize_command:true,
     });
     if (url.pathname==="/telegram/webhook" && req.method==="POST") {
       try { const u=await req.json<TgUpdate>(); await handleUpdate(env,u); return json({ok:true}); }
