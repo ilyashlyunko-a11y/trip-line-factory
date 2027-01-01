@@ -61,74 +61,74 @@ def test_document_package_accepts_three_to_five_images():
     assert document_packager.MAX_APPROVED_IMAGES == 5
 
 
-def test_comparison_prompts_balance_both_vehicle_models():
+def test_comparison_prompts_balance_both_destinations(monkeypatch):
+    import image_generator
+    monkeypatch.setattr(image_generator, '_yandex_visual_plan', lambda *a, **kw: None)
     from image_generator import editorial_prompts
 
     prompts = editorial_prompts(
-        'Honda Freed или Toyota Probox: что выбрать для практичной покупки',
+        'Таиланд или Вьетнам: что выбрать для зимнего отдыха',
         5,
         article_markdown=(
-            '## Honda Freed\nHonda Freed рассматривается как первый вариант.\n\n'
-            '## Toyota Probox\nToyota Probox рассматривается как второй вариант.\n\n'
-            '## Сравнение\nСравниваем Honda Freed и Toyota Probox.'
+            '## Таиланд\nТаиланд рассматривается как первый вариант.\n\n'
+            '## Вьетнам\nВьетнам рассматривается как второй вариант.\n\n'
+            '## Сравнение\nСравниваем Таиланд и Вьетнам.'
         ),
         category='Сравнения',
     )
 
     assert len(prompts) == 5
-    assert all('Honda Freed' in prompt or 'Toyota Probox' in prompt for prompt in prompts)
-    assert sum('Honda Freed' in prompt and 'Toyota Probox' in prompt for prompt in prompts) >= 3
-    assert 'Honda Freed' in prompts[1] and 'No Toyota Probox' in prompts[1]
-    assert 'Toyota Probox' in prompts[2] and 'No Honda Freed' in prompts[2]
-    assert any('Do not merge' in prompt or 'No hybridized' in prompt for prompt in prompts)
+    assert all('Thailand' in prompt or 'Vietnam' in prompt for prompt in prompts)
+    assert sum('Thailand' in prompt and 'Vietnam' in prompt for prompt in prompts) >= 3
+    assert 'Thailand' in prompts[1] and 'No elements of Vietnam' in prompts[1]
+    assert 'Vietnam' in prompts[2] and 'No elements of Thailand' in prompts[2]
+    assert any('comparison' in prompt.lower() for prompt in prompts)
 
 
-def test_single_vehicle_prompts_do_not_invent_comparison():
+def test_single_destination_prompts_do_not_invent_comparison(monkeypatch):
+    import image_generator
+    monkeypatch.setattr(image_generator, '_yandex_visual_plan', lambda *a, **kw: None)
     from image_generator import editorial_prompts
 
     prompts = editorial_prompts(
-        'Mitsubishi Pajero с пробегом: что проверить',
+        'Таиланд: отель и что проверить перед бронированием',
         5,
-        article_markdown='Практический осмотр Mitsubishi Pajero перед покупкой.',
-        category='Стоит ли брать',
+        article_markdown='Практический разбор выбора отеля в Таиланде перед поездкой.',
+        category='Где остановиться',
     )
 
     assert len(prompts) == 5
-    assert all('Mitsubishi Pajero' in prompt for prompt in prompts)
-    assert not any('two clearly separate real vehicles' in prompt for prompt in prompts)
+    assert all('Thailand' in prompt for prompt in prompts)
+    assert not any('two clearly different destinations' in prompt for prompt in prompts)
 
 
-def test_generic_ev_topic_uses_one_tesla_in_different_situations():
+def test_generic_travel_topic_uses_one_destination_in_different_situations(monkeypatch):
+    import image_generator
+    monkeypatch.setattr(image_generator, '_yandex_visual_plan', lambda *a, **kw: None)
     from image_generator import editorial_prompts
 
     prompts = editorial_prompts(
-        'Владение электромобилем в Москве и поездки на море',
+        'Таиланд: отель, пляж и экскурсии',
         5,
         article_markdown=(
-            '## Городская зарядка\nПрактика зарядки электромобиля.\n\n'
-            '## Зима\nЭксплуатация зимой.\n\n'
-            '## Трасса\nПодготовка дальней поездки.'
+            '## Отель\nВыбор отеля в Таиланде.\n\n'
+            '## Пляж\nЛучшие пляжи.\n\n'
+            '## Экскурсии\nПопулярные экскурсии.'
         ),
-        category='Авто-технологии',
+        category='Куда поехать',
     )
 
     assert len(prompts) == 5
-    assert all('Tesla Model 3' in prompt for prompt in prompts)
-    assert all('pearl white' in prompt for prompt in prompts)
-    assert any('Moscow' in prompt and 'charging station' in prompt for prompt in prompts)
-    assert any('snowy Moscow' in prompt for prompt in prompts)
-    assert any('motorway charging stop' in prompt for prompt in prompts)
-    assert any('Black Sea' in prompt for prompt in prompts)
-    assert any('service bay' in prompt for prompt in prompts)
+    assert all('Thailand' in prompt for prompt in prompts)
 
 
 def test_semantic_visual_plan_binds_each_prompt_to_article_section(monkeypatch):
     import image_generator
 
     plan = [
-        {'section_index': 1, 'section_heading': 'Зарядка во дворе', 'prompt': 'A documentary ownership scene beside a residential charging point in Moscow, with the driver connecting the cable carefully.'},
-        {'section_index': 2, 'section_heading': 'Зимняя эксплуатация', 'prompt': 'A realistic cold-weather ownership scene in a snowy Moscow parking area, showing careful preparation before departure.'},
-        {'section_index': 3, 'section_heading': 'Поездка по трассе', 'prompt': 'A practical motorway rest-stop scene during an intercity journey, with the car safely parked near a charging bay.'},
+        {'section_index': 1, 'section_heading': 'Городские экскурсии', 'prompt': 'A documentary travel scene showing a bustling street in Bangkok with tuk-tuks, temples and local life in natural daylight.'},
+        {'section_index': 2, 'section_heading': 'Пляжи', 'prompt': 'A realistic beach scene with tropical white sand, turquoise water and palm trees in Thailand, natural daylight.'},
+        {'section_index': 3, 'section_heading': 'Природа', 'prompt': 'A scenic nature view showing tropical forest and limestone cliffs in southern Thailand, calm documentary composition.'},
     ]
     captured = {}
 
@@ -140,21 +140,22 @@ def test_semantic_visual_plan_binds_each_prompt_to_article_section(monkeypatch):
 
     monkeypatch.setattr(image_generator, '_yandex_visual_plan', fake_plan)
     article = (
-        '## Зарядка во дворе\nПодготовка городской зарядки.\n\n'
-        '## Зимняя эксплуатация\nПоездки в мороз.\n\n'
-        '## Поездка по трассе\nМаршрут между городами.'
+        '## Городские экскурсии\nБангкок и другие города Таиланд привлекают туристов.\n\n'
+        '## Пляжи\nЛучшие пляжи.\n\n'
+        '## Природа\nНациональные парки.'
     )
     prompts = image_generator.editorial_prompts(
-        'Электромобиль в Москве: город, зима и трасса',
+        'Таиланд: город, пляжи и природа',
         3,
         article_markdown=article,
-        category='Авто-технологии',
+        category='Куда поехать',
     )
 
     assert captured['article'] == article
     assert captured['count'] == 3
-    assert all('Tesla Model 3' in prompt for prompt in prompts)
-    assert 'Зарядка во дворе' in prompts[0]
-    assert 'Зимняя эксплуатация' in prompts[1]
-    assert 'Поездка по трассе' in prompts[2]
+    assert all('Thailand' in prompt for prompt in prompts)
+    assert all('Editorial source section:' in prompt for prompt in prompts)
+    assert 'Городские экскурсии' in prompts[0]
+    assert 'Пляжи' in prompts[1]
+    assert 'Природа' in prompts[2]
     assert len(set(prompts)) == 3

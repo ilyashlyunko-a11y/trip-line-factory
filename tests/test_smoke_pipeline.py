@@ -28,7 +28,7 @@ def test_ai_writer_rejects_missing_source_before_provider(monkeypatch):
 
     monkeypatch.setattr(ai_writer, '_draft', forbidden)
     with pytest.raises(ValueError, match='реального URL'):
-        ai_writer.generate_article({'title': 'Автомобиль', 'link': ''})
+        ai_writer.generate_article({'title': 'Отель у моря', 'link': ''})
     assert not called['draft']
 
 
@@ -63,28 +63,28 @@ def test_openrouter_json_retries_malformed_response_and_records_actual_model(mon
 def _publication_grade_data():
     sections = []
     names = [
-        'Что проверить до осмотра',
-        'Кузов и следы ремонта',
-        'Салон и электрика',
-        'Проверка на ходу',
+        'Что проверить до бронирования',
+        'Расположение и окружение',
+        'Номер и удобства',
+        'Отзывы и правила отеля',
         'Практический чек-лист',
         'Где можно ошибиться или переплатить',
     ]
     for i, name in enumerate(names):
         words = ' '.join(f'проверка{i}_{j}' for j in range(155))
-        prefix = 'Практический чек-лист и риск расходов. ' if i == 4 else ('Риск переплаты снижают последовательной проверкой. ' if i == 5 else 'Проверяйте состояние последовательно. ')
+        prefix = 'Практический чек-лист и риск расходов. ' if i == 4 else ('Риск переплаты снижают последовательной проверкой. ' if i == 5 else 'Проверяйте условия до бронирования. ')
         sections.append(f'## {name}\n\n{prefix}{words}.')
     return {
-        'headline': 'Как проверить подержанный автомобиль перед покупкой без лишней переплаты',
-        'headlines': ['Как проверить подержанный автомобиль перед покупкой без лишней переплаты'],
-        'category': 'Экономия',
+        'headline': 'Как выбрать отель в Таиланде и не переплатить: практический разбор',
+        'headlines': ['Как выбрать отель в Таиланде и не переплатить: практический разбор'],
+        'category': 'Где остановиться',
         'article_markdown': '\n\n'.join(sections),
         'fact_check': [
-            'Проверить: состояние кузова требует отдельного осмотра',
-            'Проверить: работу электрики нужно оценивать до сделки',
-            'Проверить: тест-драйв помогает выявить заметные отклонения',
+            'Проверить: расположение отеля важно учитывать до бронирования',
+            'Проверить: правила и сборы нужно уточнять у отеля',
+            'Проверить: отзывы гостей помогают выявить типичные проблемы',
         ],
-        'image_prompt': 'Photorealistic editorial automotive inspection scene in natural daylight, no text or logos.',
+        'image_prompt': 'Photorealistic editorial travel scene of a Thai resort with tropical garden and pool, no text or logos.',
         'source_urls': ['https://example.com/source'],
         'commercial_intent': 4,
         'ai_stages': ['FixedFree/OpenRouter:model', 'YandexGPT:yandexgpt/latest', 'OpenAI/OpenRouter:model'],
@@ -155,10 +155,10 @@ def test_generate_article_completes_with_yandex_audit_fallback(monkeypatch):
     import ai_writer
 
     topic = {
-        'title': 'Проверка подержанного автомобиля',
+        'title': 'Выбор отеля в Таиланде',
         'source': 'Test RSS',
         'link': 'https://example.com/source',
-        'summary': 'Практический материал о проверке автомобиля перед покупкой.',
+        'summary': 'Практический материал о выборе отеля и проверке условий бронирования.',
     }
     base = _publication_grade_data()
     monkeypatch.setattr(ai_writer, 'YANDEX_API_KEY', 'test-yandex-key')
@@ -227,12 +227,13 @@ def test_rss_html_named_entities_become_xml_safe():
     assert '&amp;' in safe
 
 
-def test_topic_hunter_accepts_live_shaped_english_auto_item(monkeypatch):
+def test_topic_hunter_accepts_live_shaped_english_travel_item(monkeypatch):
     import topic_hunter
+    monkeypatch.setattr(topic_hunter, '_load_dzen_trends', lambda diagnostics: [])
     entry = types.SimpleNamespace(
-        title='Used Toyota SUV maintenance cost review',
-        link='https://example.com/car',
-        summary='What to check before you buy this vehicle',
+        title='Hotel review in Phuket: what to check before booking',
+        link='https://example.com/travel',
+        summary='Resort tips and travel guide for Thailand',
         published_parsed=None,
     )
     feed = types.SimpleNamespace(entries=[entry], feed={'title': 'Test feed'}, bozo=0)
@@ -248,11 +249,17 @@ def test_topic_hunter_accepts_live_shaped_english_auto_item(monkeypatch):
 
 def test_topic_hunter_skips_malformed_entry_without_crashing(monkeypatch):
     import topic_hunter
+    monkeypatch.setattr(topic_hunter, '_load_dzen_trends', lambda diagnostics: [])
     class BadValue:
         def __str__(self):
             raise RuntimeError('broken entry')
     bad = types.SimpleNamespace(title=BadValue(), link='https://example.com/bad', summary='', published_parsed=None)
-    good = types.SimpleNamespace(title='Toyota car maintenance review', link='https://example.com/good', summary='buy cost repair', published_parsed=None)
+    good = types.SimpleNamespace(
+        title='Hotel review in Thailand: booking tips',
+        link='https://example.com/good',
+        summary='travel guide and resort advice',
+        published_parsed=None,
+    )
     feed = types.SimpleNamespace(entries=[bad, good], feed={'title': 'Test feed'}, bozo=1, bozo_exception=ValueError('bad xml'))
     monkeypatch.setattr(topic_hunter, 'RSS_SOURCES', ['https://example.com/feed.xml'])
     monkeypatch.setattr(topic_hunter, '_parse_feed', lambda _url: feed)
@@ -304,10 +311,10 @@ def test_final_length_fit_removes_complete_sentences_without_truncation(monkeypa
     data = {
         'article_markdown': (
             '## Раздел\n\n'
-            'Первое предложение содержит полезную проверку автомобиля перед покупкой. '
-            'Второе предложение объясняет возможный риск дополнительных расходов после сделки. '
-            'Третье предложение предлагает провести независимую диагностику перед оплатой. '
-            'Четвертое предложение повторяет второстепенную рекомендацию для осторожного покупателя.'
+            'Первое предложение содержит полезную проверку условий бронирования отеля. '
+            'Второе предложение объясняет возможный риск дополнительных расходов в поездке. '
+            'Третье предложение предлагает заранее уточнить правила проживания в отеле. '
+            'Четвертое предложение повторяет второстепенную рекомендацию для осторожного туриста.'
         ),
         'ai_stages': [],
     }
@@ -326,15 +333,15 @@ def test_mechanical_cleanup_normalizes_markdown_heading_levels():
         'headline': 'Отдельный заголовок публикации достаточной длины для проверки',
         'article_markdown': (
             '# Отдельный заголовок публикации достаточной длины для проверки\n\n'
-            '### Зарядка в городе\n\nТекст раздела.\n\n'
-            '#### Поездка по трассе\n\nТекст раздела.'
+            '### Отель у моря\n\nТекст раздела.\n\n'
+            '#### Экскурсии по городу\n\nТекст раздела.'
         ),
     }
 
     result = ai_writer._mechanical_quality_cleanup(data)
 
     assert result['article_markdown'].count('## ') == 2
-    assert result['article_markdown'].startswith('## Зарядка в городе')
+    assert result['article_markdown'].startswith('## Отель у моря')
     assert '# Отдельный заголовок публикации' not in result['article_markdown']
 
 
@@ -343,22 +350,22 @@ def test_source_free_custom_topic_drops_only_unsupported_numeric_sentences():
 
     data = {
         'article_markdown': (
-            '## Зарядка\n\n'
-            'Перед поездкой проверьте доступность станций в приложении. '
-            'Быстрая зарядка обычно выдаёт 150 кВт. '
-            'Оставляйте запас хода и заранее выбирайте резервную точку.'
+            '## Планирование\n\n'
+            'Перед поездкой проверьте доступность отелей в приложении. '
+            'Некоторые отели предлагают скидку 15 процентов при раннем бронировании. '
+            'Оставляйте запас времени и заранее выбирайте резервный вариант.'
         ),
         'source_evidence': {
             'source': 'Тема, предложенная пользователем',
-            'title': 'Эксплуатация электромобиля',
-            'summary': 'Городские зарядки и поездки по трассе',
+            'title': 'Отдых в Таиланде',
+            'summary': 'Отели, пляжи и экскурсии',
         },
         'ai_stages': [],
     }
 
     result = ai_writer._remove_unsupported_custom_topic_numbers(data)
 
-    assert '150' not in result['article_markdown']
+    assert '15' not in result['article_markdown']
     assert 'Перед поездкой' in result['article_markdown']
     assert 'Оставляйте запас' in result['article_markdown']
     assert 'Deterministic:unsupported-number-cleanup' in result['ai_stages']
@@ -368,7 +375,7 @@ def test_reader_phrase_nuzhno_proverit_is_not_an_editorial_marker():
     import ai_writer
 
     data = _publication_grade_data()
-    data['article_markdown'] += '\n\nПеред сделкой нужно проверить документы и состояние автомобиля.'
+    data['article_markdown'] += '\n\nПеред поездкой нужно проверить условия бронирования и отзывы гостей.'
     result = ai_writer.check_article(data, require_ai_audit=False)
 
     assert not any('редакционные пометки' in problem for problem in result['problems'])
@@ -378,18 +385,18 @@ def test_source_free_final_rewrite_requests_coherent_full_article(monkeypatch):
     import ai_writer
 
     topic = {
-        'title': 'Электромобиль в Москве',
-        'summary': 'Город, трасса и зимняя эксплуатация',
+        'title': 'Отдых в Таиланде',
+        'summary': 'Отели, пляжи и экскурсии',
         'source': 'Тема, предложенная пользователем',
-        'link': 'https://yandex.ru/search/?text=ev',
+        'link': 'https://yandex.ru/search/?text=thailand',
     }
     data = {
-        'headline': 'Исходный материал об эксплуатации электромобиля в большом городе',
-        'headlines': ['Исходный материал об эксплуатации электромобиля в большом городе'],
-        'category': 'Авто-технологии',
+        'headline': 'Исходный материал об отдыхе в Таиланде и выборе отеля',
+        'headlines': ['Исходный материал об отдыхе в Таиланде и выборе отеля'],
+        'category': 'Где остановиться',
         'article_markdown': 'Черновик.',
         'fact_check': ['Проверить: общий принцип'],
-        'image_prompt': 'Photorealistic electric car in Moscow winter daylight, no text.',
+        'image_prompt': 'Photorealistic editorial travel scene of a Thai resort in daylight, no text.',
         'source_urls': [topic['link']],
         'commercial_intent': 3,
         'ai_stages': [],
