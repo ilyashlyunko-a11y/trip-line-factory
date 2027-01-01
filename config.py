@@ -36,9 +36,9 @@ MAX_ARTICLE_WORDS = int(os.getenv('MAX_ARTICLE_WORDS', '1400'))
 SCHEDULE_HOURS = tuple(int(x) for x in os.getenv('SCHEDULE_HOURS', '6,12,18').split(',') if x.strip())
 RSS_SOURCES = [x.strip() for x in os.getenv(
     'RSS_SOURCES',
-    'https://freenewsapi.ai/v1/rss?host=www.tourprom.ru&size=50&api_key=YOUR_KEY,'
     'http://tourdom.ru/rss/,'
-    'https://mag.russpass.ru/rss/'  # если у них есть RSS
+    'https://lenta.ru/rss/news/travel,'
+    'https://lenta.ru/rss/articles/travel'
 ).split(',') if x.strip()]
 
 DB_PATH = DATA_DIR / 'factory.db'
