@@ -33,6 +33,7 @@ TIMEZONE = os.getenv('TIMEZONE', 'Europe/Moscow').strip()
 CHANNEL_NAME = 'Trip Line'
 MIN_ARTICLE_WORDS = int(os.getenv('MIN_ARTICLE_WORDS', '900'))
 MAX_ARTICLE_WORDS = int(os.getenv('MAX_ARTICLE_WORDS', '1400'))
+OPENROUTER_TIMEOUT_SECONDS = int(os.getenv('OPENROUTER_TIMEOUT_SECONDS', '300').strip() or '300')
 SCHEDULE_HOURS = tuple(int(x) for x in os.getenv('SCHEDULE_HOURS', '6,12,18').split(',') if x.strip())
 RSS_SOURCES = [x.strip() for x in os.getenv(
     'RSS_SOURCES',

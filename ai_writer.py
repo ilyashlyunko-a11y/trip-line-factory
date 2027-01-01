@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import time
 from typing import Any
 
 import requests
@@ -13,6 +14,7 @@ from config import (
     OPENROUTER_API_KEY,
     OPENROUTER_EDITOR_MODEL,
     OPENROUTER_MODEL,
+    OPENROUTER_TIMEOUT_SECONDS,
     YANDEX_API_KEY,
     YANDEX_FOLDER_ID,
     YANDEX_MODEL,
@@ -185,11 +187,11 @@ def _source_urls(topic: dict) -> list[str]:
     return [link] if link.startswith(("http://", "https://")) else []
 
 
-def _or_client():
+def _or_client(timeout: int | None = None):
     return OpenAI(
         api_key=OPENROUTER_API_KEY,
         base_url="https://foundation-models.api.cloud.ru/v1",
-        timeout=120,
+        timeout=timeout or OPENROUTER_TIMEOUT_SECONDS,
         max_retries=0,
     )
 
@@ -204,7 +206,6 @@ def _or_call(model: str, messages: list[dict], temperature: float = 0.2):
         messages=messages,
         temperature=temperature,
         response_format={"type": "json_object"},
-        extra_body={"provider": {"require_parameters": True}},
     )
 
 
@@ -219,13 +220,24 @@ def _is_openrouter_free_daily_limit(exc: Exception) -> bool:
         or "openrouter_free_tier_daily" in text
         or ("rate limit exceeded" in text and "free" in text and "daily" in text)
     )
-
+def _is_timeout_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return any(k in text for k in (
+        "timeout", "timed out", "read timeout", "connect timeout",
+        "deadline exceeded", "connection reset", "connection refused",
+        "remotedisconnected", "remotedisconnect", "server disconnected",
+    ))
 
 def _openrouter_json(models: list[str], prompt: str, role: str, temperature: float, provider_name: str):
     errors = []
     unique_models = list(dict.fromkeys(m for m in models if m))
-    for requested_model in unique_models:
+    for model_index, requested_model in enumerate(unique_models):
+        if model_index > 0:
+            time.sleep(2)
+        timed_out = False
         for attempt in (1, 2):
+            if timed_out:
+                break
             try:
                 retry_note = "" if attempt == 1 else (
                     "\n\nПОВТОР ПОСЛЕ ОШИБКИ ФОРМАТА: верни только один JSON-объект "
@@ -258,6 +270,13 @@ def _openrouter_json(models: list[str], prompt: str, role: str, temperature: flo
                     log.warning(
                         "OpenRouter hard daily free-tier limit for requested=%s; skipping retries and moving to fallback",
                         requested_model,
+                    )
+                    break
+                if _is_timeout_error(exc):
+                    timed_out = True
+                    log.warning(
+                        "Timeout on requested=%s attempt=%s; skipping remaining attempts for this model",
+                        requested_model, attempt,
                     )
                     break
     raise RuntimeError(f"{role} недоступен: " + " | ".join(errors))
