@@ -23,7 +23,7 @@ CLOUDRU_BASE_URL = os.getenv('CLOUDRU_BASE_URL', 'https://foundation-models.api.
 log = logging.getLogger(__name__)
 
 
-def make_cover(title, category='Авто'):
+def make_cover(title, category='Путешествия'):
     """Legacy local cover kept for backward compatibility/fallback metadata."""
     safe = re.sub(r'[^\w\-а-яА-Я ]+', '', title)[:60].strip().replace(' ', '_') or 'article'
     path = OUT / (datetime.datetime.now().strftime('%Y%m%d_%H%M%S_') + safe + '.jpg')
@@ -43,39 +43,47 @@ def make_cover(title, category='Авто'):
         d.text((90, y), line, font=font, fill='white')
         y += 72
     d.rounded_rectangle((90, 760, 430, 825), radius=18, fill=(230, 230, 230))
-    d.text((120, 778), 'АВТО БЕЗ ПЕРЕПЛАТЫ', font=small, fill=(20, 20, 20))
+    d.text((120, 778), 'TRIP LINE', font=small, fill=(20, 20, 20))
     img.save(path, quality=90)
     return path
 
 
-def _vehicle_mentions(text: str) -> list[str]:
-    """Extract repeatedly named make/model subjects without semantic guesswork."""
-    brands = (
-        "Toyota|Honda|Nissan|Mazda|Mitsubishi|Subaru|Suzuki|Lexus|Infiniti|Acura|"
-        "Hyundai|Kia|Genesis|Ford|Chevrolet|Cadillac|Jeep|Tesla|Volkswagen|Audi|"
-        "BMW|Mercedes(?:-Benz)?|Porsche|Volvo|Skoda|Renault|Peugeot|Citroen|Fiat|"
-        "Land Rover|Range Rover|Geely|Chery|Haval|Exeed|Changan|Li Auto|Zeekr|BYD|Xiaomi|"
-        "Lada|УАЗ|ГАЗ"
+def _travel_mentions(text: str) -> list[str]:
+    """Extract named destinations, countries, regions, hotels and resorts."""
+    places = (
+        "Сочи|Красная Поляна|Крым|Ялта|Севастополь|Анапа|Геленджик|Калининград|"
+        "Санкт-Петербург|Москва|Казань|Алтай|Байкал|Карелия|Мурманск|Владивосток|"
+        "Кавказ|Домбай|Приэльбрусье|Абхазия|Сухум|Пицунда|Гагра|"
+        "Турция|Анталья|Стамбул|Бодрум|Египет|Хургада|Шарм-эш-Шейх|"
+        "ОАЭ|Дубай|Абу-Даби|Таиланд|Пхукет|Паттайя|Бангкок|Самуи|"
+        "Вьетнам|Нячанг|Муйне|Фантьет|Фукуок|Индонезия|Бали|Грузия|Тбилиси|Батуми|"
+        "Армения|Ереван|Азербайджан|Баку|Казахстан|Алматы|Узбекистан|Ташкент|Самарканд|"
+        "Китай|Хайнань|Япония|Токио|Киото|Южная Корея|Сеул|Шри-Ланка|Мальдивы|Сейшелы|"
+        "Италия|Рим|Венеция|Флоренция|Милан|Испания|Барселона|Мадрид|Франция|Париж|"
+        "Германия|Берлин|Мюнхен|Чехия|Прага|Австрия|Вена|Венгрия|Будапешт|"
+        "Греция|Афины|Санторини|Кипр|Ларнака|Лимиссол|Черногория|Будва|Котор|"
+        "Сербия|Белград|Хорватия|Дубровник|Португалия|Лиссабон|Нидерланды|Амстердам|"
+        "Швейцария|Цюрих|Женева|Швеция|Стокгольм|Норвегия|Осло|Финляндия|Хельсинки|"
+        "Исландия|Рейкьявик|Великобритания|Лондон|Ирландия|Дублин|"
+        "США|Нью-Йорк|Майами|Лос-Анджелес|Сан-Франциско|Австралия|Сидней|"
+        "Мексика|Канкун|Доминикана|Пунта-Кана|Куба|Гавана|Бразилия|Рио-де-Жанейро"
     )
     pattern = re.compile(
-        rf"\b({brands})\s+([A-Za-zА-Яа-я0-9][A-Za-zА-Яа-я0-9-]*"
-        rf"(?:\s+[A-Za-z0-9][A-Za-z0-9-]*){{0,2}})",
+        rf"\b({places})(?:\s+[A-Za-zА-Яа-я0-9][A-Za-zА-Яа-я0-9-]*){{0,2}}",
         re.I,
     )
     stop = {
         "с", "и", "или", "против", "для", "при", "на", "в", "от", "до",
-        "уже", "может", "был", "будет", "после", "перед",
+        "уже", "может", "был", "будет", "после", "перед", "что", "как", "где",
     }
     counts: dict[str, int] = {}
     canonical: dict[str, str] = {}
     for match in pattern.finditer(text or ""):
-        make = match.group(1).strip()
-        model_parts = match.group(2).strip().split()
-        while model_parts and model_parts[-1].lower() in stop:
-            model_parts.pop()
-        if not model_parts:
-            continue
-        subject = f"{make} {' '.join(model_parts)}".strip(" ,.-")
+        place = match.group(1).strip()
+        rest_parts = match.group(0).strip().split()[1:]
+        while rest_parts and rest_parts[-1].lower() in stop:
+            rest_parts.pop()
+        subject = f"{place} {' '.join(rest_parts)}".strip(" ,.-")
         key = subject.lower()
         counts[key] = counts.get(key, 0) + 1
         canonical.setdefault(key, subject)
@@ -86,9 +94,13 @@ def _vehicle_mentions(text: str) -> list[str]:
     ]
 
 
+# Обратная совместимость со старым именем
+_vehicle_mentions = _travel_mentions
+
+
 def _article_sections(article_markdown: str) -> list[dict]:
     """Return numbered article sections so every visual can cite its editorial source."""
-    matches = list(re.finditer(r"^##\\s+(.+?)\\s*$", article_markdown or "", re.M))
+    matches = list(re.finditer(r"^##\s+(.+?)\s*$", article_markdown or "", re.M))
     sections = []
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(article_markdown or "")
@@ -104,11 +116,11 @@ def _article_sections(article_markdown: str) -> list[dict]:
 def _extract_json_object(text: str):
     raw = (text or "").strip()
     if raw.startswith("```"):
-        raw = re.sub(r"^```(?:json)?\\s*|\\s*```$", "", raw, flags=re.I | re.S)
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.I | re.S)
     try:
         return json.loads(raw)
     except Exception:
-        match = re.search(r"\\{.*\\}", raw, re.S)
+        match = re.search(r"\{.*\}", raw, re.S)
         if not match:
             return None
         try:
@@ -138,11 +150,11 @@ def _yandex_visual_plan(
     comparison_rule = (
         f"The set compares {comparison_subjects[0]} and {comparison_subjects[1]}. "
         "Scene one must show both equally; include one individual scene for each; "
-        "at least three scenes must show both as clearly separate vehicles."
+        "at least two scenes must clearly separate both travel options."
         if len(comparison_subjects) >= 2 else
-        f"Every scene must show the exact same {subject}, with identical generation, body, paint and wheels."
+        f"Every scene must depict the same destination, hotel or route: {subject}, keeping architecture, season and atmosphere consistent."
     )
-    prompt = f"""You are the visual editor of an automotive publication.
+    prompt = f"""You are the visual editor of a travel publication (Trip Line).
 Create exactly {count} distinct English photo prompts for the supplied Russian article.
 
 ARTICLE HEADLINE:
@@ -155,14 +167,14 @@ ARTICLE SECTIONS:
 {json.dumps(sections, ensure_ascii=False)}
 
 RULES:
-- Every scene must illustrate a concrete situation from one listed section, not a generic car portrait.
+- Every scene must illustrate a concrete situation from one listed section, not a generic landscape.
 - Use different section_index values whenever the article has enough sections.
-- The action, location, season and ownership task must agree with that section's text.
+- The action, location, season and travel scenario must agree with that section's text.
 - {comparison_rule}
-- Do not add another make/model, accident, failure, weather extreme or technical operation absent from the article.
-- Photorealistic editorial automotive photo, natural light, plausible Russian environment where relevant.
-- No readable text, logos, watermark, invented badges, collage, split screen or fantasy elements.
-- Keep the complete vehicle visible unless the chosen section specifically requires a detail inspection.
+- Do not add another city, hotel, natural disaster, extreme weather or activity absent from the article.
+- Photorealistic editorial travel photography, natural light, plausible environment where relevant.
+- No readable text, logos, watermark, invented signs, collage, split screen or fantasy elements.
+- Show architecture, interiors, landscapes, food, luggage or people when appropriate to the section.
 
 Return only JSON:
 {{"scenes":[{{"section_index":1,"prompt":"English visual description"}}]}}
@@ -177,7 +189,7 @@ ARTICLE:
                 "modelUri": f"gpt://{folder_id}/{model}",
                 "completionOptions": {"stream": False, "temperature": 0.08, "maxTokens": 3500},
                 "messages": [
-                    {"role": "system", "text": "You are a strict automotive visual editor. Return valid JSON only."},
+                    {"role": "system", "text": "You are a strict travel visual editor (Trip Line). Return valid JSON only."},
                     {"role": "user", "text": prompt},
                 ],
             },
@@ -211,8 +223,8 @@ ARTICLE:
         if len(comparison_subjects) >= 2:
             first, second = comparison_subjects[:2]
             both = sum(first.lower() in item["prompt"].lower() and second.lower() in item["prompt"].lower() for item in valid)
-            if first.lower() not in joined or second.lower() not in joined or both < min(3, count):
-                raise ValueError("visual comparison plan does not balance both vehicles")
+            if first.lower() not in joined or second.lower() not in joined or both < min(2, count):
+                raise ValueError("visual comparison plan does not balance both travel options")
         log.info("YANDEX_VISUAL_PLAN_OK scenes=%s sections=%s subject=%s", count, sorted(section_ids), subject)
         print(
             f"YANDEX_VISUAL_PLAN_OK scenes={count} "
@@ -235,11 +247,11 @@ def _render_visual_plan(
     if not plan:
         return None
     continuity = (
-        f"Keep these two exact vehicles visually consistent and separate throughout the set: "
+        f"Keep these two exact travel options visually consistent and distinct throughout the set: "
         f"{comparison_subjects[0]} and {comparison_subjects[1]}. "
         if len(comparison_subjects) >= 2 else
-        f"Main subject in every frame: the exact same {subject}. Keep identical generation, body shape, "
-        "paint color and wheel design throughout the complete set. "
+        f"Main subject in every frame: the exact same {subject}. Keep identical architecture, season, "
+        "landscape character and atmosphere throughout the complete set. "
     )
     prompts = []
     for item in plan:
@@ -260,23 +272,23 @@ def editorial_prompts(
     article_markdown: str = "",
     category: str = "",
 ) -> list[str]:
-    """Build five subject-aware editorial scenes without another AI call."""
+    """Build five subject-aware travel editorial scenes without another AI call."""
     count = max(1, min(5, int(count)))
     context = f"{headline}\n{article_markdown}"
-    subjects = _vehicle_mentions(context)
+    subjects = _travel_mentions(context)
     comparison_words = re.search(
         r"\b(сравнен|сравнива|против|versus|\bvs\b|что выбрать|или)\b",
         context,
         re.I,
     )
     is_comparison = len(subjects) >= 2 and (
-        bool(comparison_words) or str(category or "").strip().lower() == "сравнения"
+        bool(comparison_words) or str(category or "").strip().lower() in {"сравнения", "что выбрать"}
     )
 
     rules = (
-        "Photorealistic editorial automotive photography, accurate factory body proportions, "
-        "realistic wheels, headlights and grille, natural materials and daylight, 16:9 composition. "
-        "No readable text, signs, maps, logos, watermark, invented badges, distorted parts or fantasy elements. "
+        "Photorealistic editorial travel photography, realistic architecture, landscapes, hotel interiors, "
+        "food and people when appropriate, natural daylight and seasonal weather, 16:9 composition. "
+        "No readable text, signs, maps, logos, watermark, collage, split screen or fantasy elements. "
     )
     if is_comparison:
         first, second = subjects[:2]
@@ -296,44 +308,34 @@ def editorial_prompts(
             return planned
         prompts = [
             rules + (
-                f"Honest comparison cover: two clearly separate real vehicles, {first} on the left and "
-                f"{second} on the right, both fully visible at equal visual importance, parked side by side "
-                "on neutral pavement. Do not merge their designs and do not duplicate either model."
+                f"Honest travel comparison cover: two clearly different destinations or hotels, "
+                f"{first} on the left and {second} on the right, equal visual importance, realistic daylight, "
+                "no split-screen UI or artificial text."
             ),
             rules + (
-                f"Vehicle one of the comparison only: {first}, front three-quarter exterior view, full car visible. "
-                f"No {second} in this frame; preserve the authentic design of {first}."
+                f"Travel option one only: {first}, authentic exterior or landscape view, full scene visible, "
+                f"natural light. No elements of {second} in this frame."
             ),
             rules + (
-                f"Vehicle two of the comparison only: {second}, front three-quarter exterior view, full car visible. "
-                f"No {first} in this frame; preserve the authentic design of {second}."
+                f"Travel option two only: {second}, authentic exterior or landscape view, full scene visible, "
+                f"natural light. No elements of {first} in this frame."
             ),
             rules + (
-                f"Direct side-profile comparison: {first} and {second} as two distinct vehicles parked parallel, "
-                "both complete and unobstructed, consistent camera distance and scale. No hybridized vehicle."
+                f"Atmosphere comparison: representative street or resort scene in {first} and in {second}, "
+                "clear seasonal and architectural difference, documentary style."
             ),
             rules + (
-                f"Practical buyer inspection scene with both distinct cars, {first} and {second}, in a clean service "
-                "or parking area, one mechanic comparing them, both vehicles clearly identifiable and fully separate."
+                f"Practical tourist planning scene comparing {first} and {second}: travel notes, luggage and "
+                "two distinct environment views in natural daylight, editorial photojournalism."
             ),
         ]
         return prompts[:count]
 
-    is_electric_vehicle_topic = bool(re.search(
-        r"электромобил|электрокар|зарядн(?:ая|ые|ой|ую|ых)|electric vehicle|\\bev\\b",
-        context,
-        re.I,
-    ))
-    if subjects:
-        subject = subjects[0]
-    elif is_electric_vehicle_topic:
-        subject = "pearl white Tesla Model 3, current production body"
-    else:
-        subject = (headline or "the exact car model discussed in the article").strip()[:220]
+    subject = subjects[0] if subjects else (headline or "the destination or hotel discussed in the article").strip()[:220]
 
     continuity = (
-        f"Main subject in every frame: the exact same {subject}. Keep identical body shape, paint color, "
-        "wheel design and generation throughout the complete set. The vehicle must remain clearly visible. "
+        f"Main travel subject in every frame: the exact same {subject}. Keep architecture, nature, "
+        "season and atmosphere consistent throughout the complete set. "
     )
     planned = _render_visual_plan(
         _yandex_visual_plan(
@@ -349,23 +351,16 @@ def editorial_prompts(
     )
     if planned:
         return planned
-    if is_electric_vehicle_topic:
-        scenes = [
-            "Moscow ownership scene: front three-quarter view beside a public curbside charging station, recognizable modern Moscow streetscape, mild daylight.",
-            "Winter operation scene: the same car parked outdoors in a snowy Moscow residential area, light frost, realistic cold weather, no dramatic blizzard.",
-            "Highway charging scene: the same car at a clean intercity motorway charging stop during a long trip, charging cable connected, practical documentary angle.",
-            "Seaside road-trip scene: the same car at a safe coastal rest stop near the Black Sea, luggage visible through an open trunk, natural summer daylight.",
-            "Used-car inspection scene: the same car in a clean service bay, owner and technician checking charging port, tires and underbody, editorial photojournalism.",
-        ]
-    else:
-        scenes = [
-            "Hero image, front three-quarter exterior view on a clean urban road, soft natural daylight.",
-            "Rear three-quarter exterior view on a real road, natural daylight, realistic reflections.",
-            "Side profile parked near modern architecture, neutral daylight, full vehicle visible.",
-            "Interior cockpit view from the rear seats looking forward, realistic dashboard and steering wheel.",
-            "Practical ownership scene at a parking or service area, vehicle clearly visible, editorial photojournalism.",
-        ]
+
+    scenes = [
+        "Hero travel view: scenic exterior or landscape of the destination in soft natural daylight, editorial travel photography.",
+        "Hotel or accommodation scene: exterior facade or welcoming lobby/terrace with realistic architecture and natural light.",
+        "Local street, promenade or landmark view: authentic atmosphere, pedestrians and regional details without readable signs.",
+        "Nature or seasonal landscape around the destination: plausible weather, calm documentary composition.",
+        "Practical tourist scene: traveler with suitcase checking in or exploring the location, natural light, editorial photojournalism.",
+    ]
     return [rules + continuity + scene for scene in scenes[:count]]
+
 
 def generate_cloudflare_image(prompt: str, output_path: str | Path, *, quota_reserved: bool = False) -> dict:
     """Generate one 1024x1024 FLUX Schnell JPEG and return measured usage."""
