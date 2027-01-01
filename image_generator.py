@@ -20,7 +20,27 @@ OUT.mkdir(parents=True, exist_ok=True)
 CLOUDRU_IMAGE_MODEL = os.getenv('CLOUDRU_IMAGE_MODEL', 'google/gemini-3.1-flash-lite-image').strip()
 CLOUDRU_BASE_URL = os.getenv('CLOUDRU_BASE_URL', 'https://foundation-models.api.cloud.ru/v1').strip().rstrip('/')
 
+FLUX_MODEL = os.getenv('FLUX_MODEL', '@cf/black-forest-labs/flux-1-schnell').strip()
+FLUX_STEPS = int(os.getenv('FLUX_STEPS', '4'))
+
 log = logging.getLogger(__name__)
+
+
+def _load_font(size: int, bold: bool = True):
+    candidates = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf",
+        "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf",
+    ]
+    for path in candidates:
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except Exception:
+        return ImageFont.load_default()
 
 
 def make_cover(title, category='Путешествия'):
@@ -31,11 +51,8 @@ def make_cover(title, category='Путешествия'):
     d = ImageDraw.Draw(img)
     for x in range(0, 1600, 40):
         d.rectangle((x, 0, x + 20, 900), fill=(24 + x // 20 % 20, 28 + x // 30 % 18, 35 + x // 40 % 20))
-    try:
-        font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 58)
-        small = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 30)
-    except Exception:
-        font = small = None
+    font = _load_font(58, bold=True)
+    small = _load_font(30, bold=False)
     d.text((90, 100), category.upper(), font=small, fill='white')
     lines = textwrap.wrap(title, width=34)
     y = 210
@@ -55,7 +72,7 @@ def _travel_mentions(text: str) -> list[str]:
         "Санкт-Петербург|Москва|Казань|Алтай|Байкал|Карелия|Мурманск|Владивосток|"
         "Кавказ|Домбай|Приэльбрусье|Абхазия|Сухум|Пицунда|Гагра|"
         "Турция|Анталья|Стамбул|Бодрум|Египет|Хургада|Шарм-эш-Шейх|"
-        "ОАЭ|Дубай|Абу-Даби|Таиланд|Пхукет|Паттайя|Бангкок|Самуи|"
+        "ОАЭ|Дубай|Абу-Даби|Таиланд|Пхукет|Паттайя|Бангкок|Самуи|Краби|Пхи-Пхи|"
         "Вьетнам|Нячанг|Муйне|Фантьет|Фукуок|Индонезия|Бали|Грузия|Тбилиси|Батуми|"
         "Армения|Ереван|Азербайджан|Баку|Казахстан|Алматы|Узбекистан|Ташкент|Самарканд|"
         "Китай|Хайнань|Япония|Токио|Киото|Южная Корея|Сеул|Шри-Ланка|Мальдивы|Сейшелы|"
@@ -94,8 +111,76 @@ def _travel_mentions(text: str) -> list[str]:
     ]
 
 
-# Обратная совместимость со старым именем
 _vehicle_mentions = _travel_mentions
+
+
+_PLACE_EN = {
+    "таиланд": "Thailand", "пхукет": "Phuket", "паттайя": "Pattaya", "бангкок": "Bangkok",
+    "самуи": "Koh Samui", "краби": "Krabi", "пхи-пхи": "Phi Phi",
+    "вьетнам": "Vietnam", "нячанг": "Nha Trang", "муйне": "Mui Ne", "фантьет": "Phan Thiet",
+    "турция": "Turkey", "анталья": "Antalya", "стамбул": "Istanbul", "бодрум": "Bodrum",
+    "египет": "Egypt", "хургада": "Hurghada", "шарм-эш-шейх": "Sharm El Sheikh",
+    "оаэ": "UAE", "дубай": "Dubai", "абу-даби": "Abu Dhabi",
+    "сочи": "Sochi", "красная поляна": "Krasnaya Polyana", "крым": "Crimea",
+    "москва": "Moscow", "санкт-петербург": "Saint Petersburg", "казань": "Kazan",
+    "бали": "Bali", "индонезия": "Indonesia", "грузия": "Georgia", "тбилиси": "Tbilisi",
+    "армения": "Armenia", "ереван": "Yerevan", "казахстан": "Kazakhstan", "алматы": "Almaty",
+    "хорватия": "Croatia", "дубровник": "Dubrovnik", "италия": "Italy", "испания": "Spain",
+    "греция": "Greece", "кипр": "Cyprus", "черногория": "Montenegro",
+}
+
+
+def _place_en(text: str) -> str:
+    t = (text or "").strip()
+    low = t.lower()
+    for ru, en in _PLACE_EN.items():
+        if low.startswith(ru):
+            return en
+    return t
+
+
+def _key_visual_entities_en(text: str) -> list[str]:
+    """Extract concrete visual entities the scenes should actually show."""
+    text_l = (text or "").lower()
+    mapping = [
+        (("слон", "слона", "слоны", "слонов"), "Asian elephant in a realistic Thai resort setting"),
+        (("обезьян",), "wild macaque monkeys"),
+        (("крокодил",), "crocodile in a natural river/enclosure"),
+        (("дикая природа", "дикой природе", "животн"), "local wildlife in natural habitat"),
+        (("пляж",), "tropical sandy beach with clear water"),
+        (("фуршет", "бутерброд", "террас", "новогодний стол"), "resort open-air terrace buffet table"),
+        (("храм", "пагод"), "Thai Buddhist temple architecture"),
+        (("рынок", "улиц"), "Thai street market with tuk-tuks"),
+        (("лодк", "катер"), "traditional Thai longtail boat"),
+        (("такси", "трансфер"), "Thai tuk-tuk or private transfer car"),
+    ]
+    found: list[str] = []
+    for keys, label in mapping:
+        if any(k in text_l for k in keys) and label not in found:
+            found.append(label)
+    return found
+
+
+def _geo_guard(text: str) -> str:
+    """Hard geography guard to stop European/Mediterranean hallucinations for Asia."""
+    t = (text or "").lower()
+    asia = any(k in t for k in (
+        "таиланд", "пхукет", "паттай", "бангкок", "самуи", "краби", "пхи-пхи",
+        "вьетнам", "нячанг", "муйне", "фантьет", "бали", "индонези"
+    ))
+    europe = any(k in t for k in (
+        "итали", "испани", "франци", "греци", "хорват", "черногори",
+        "адриатик", "дубровник", "средиземн"
+    ))
+    if asia and not europe:
+        return (
+            "Southeast Asia, Thailand tropical resort environment: Thai architecture, palm trees, "
+            "tropical vegetation, tuk-tuks, longtail boats. Strictly NO European or Mediterranean stone towns, "
+            "NO Croatian/Dubrovnik-style old towns, NO Gothic or Medieval European streets."
+        )
+    if europe:
+        return "Mediterranean/European coastal or city setting matching the named destination; no tropical Asian styling."
+    return "Plausible local environment matching the named destination."
 
 
 def _article_sections(article_markdown: str) -> list[dict]:
@@ -136,6 +221,8 @@ def _yandex_visual_plan(
     count: int,
     subject: str,
     comparison_subjects: list[str],
+    key_entities: list[str] | None = None,
+    geo_guard: str = "",
 ) -> list[dict] | None:
     """Ask one visual editor call to map images to actual article sections."""
     api_key = os.getenv("YANDEX_API_KEY", "").strip()
@@ -147,12 +234,13 @@ def _yandex_visual_plan(
     sections = _article_sections(article_markdown)
     if not sections:
         return None
+    key_entities = key_entities or []
     comparison_rule = (
         f"The set compares {comparison_subjects[0]} and {comparison_subjects[1]}. "
         "Scene one must show both equally; include one individual scene for each; "
         "at least two scenes must clearly separate both travel options."
         if len(comparison_subjects) >= 2 else
-        f"Every scene must depict the same destination, hotel or route: {subject}, keeping architecture, season and atmosphere consistent."
+        f"Every scene must depict the same destination/hotel/route: {subject}, keeping architecture, season and atmosphere consistent."
     )
     prompt = f"""You are the visual editor of a travel publication (Trip Line).
 Create exactly {count} distinct English photo prompts for the supplied Russian article.
@@ -163,6 +251,12 @@ ARTICLE HEADLINE:
 FIXED VISUAL SUBJECT:
 {subject}
 
+GEOGRAPHY GUARD:
+{geo_guard}
+
+MANDATORY VISUAL ENTITIES (if any):
+{json.dumps(key_entities, ensure_ascii=False)}
+
 ARTICLE SECTIONS:
 {json.dumps(sections, ensure_ascii=False)}
 
@@ -171,6 +265,8 @@ RULES:
 - Use different section_index values whenever the article has enough sections.
 - The action, location, season and travel scenario must agree with that section's text.
 - {comparison_rule}
+- Every scene must respect the GEOGRAPHY GUARD. Never replace the named destination with a generic or European/Mediterranean town.
+- If MANDATORY VISUAL ENTITIES are present, at least {min(2, count)} scenes must clearly show one of them in a realistic context (for example, an elephant near a Thai resort terrace).
 - Do not add another city, hotel, natural disaster, extreme weather or activity absent from the article.
 - Photorealistic editorial travel photography, natural light, plausible environment where relevant.
 - No readable text, logos, watermark, invented signs, collage, split screen or fantasy elements.
@@ -225,6 +321,27 @@ ARTICLE:
             both = sum(first.lower() in item["prompt"].lower() and second.lower() in item["prompt"].lower() for item in valid)
             if first.lower() not in joined or second.lower() not in joined or both < min(2, count):
                 raise ValueError("visual comparison plan does not balance both travel options")
+
+        if key_entities:
+            tokens = []
+            for e in key_entities:
+                low = e.lower()
+                if "elephant" in low:
+                    tokens.append("elephant")
+                elif "monkey" in low:
+                    tokens.append("monkey")
+                elif "crocodile" in low:
+                    tokens.append("crocodile")
+                elif "temple" in low:
+                    tokens.append("temple")
+                elif "boat" in low:
+                    tokens.append("boat")
+                else:
+                    tokens.append(low.split()[0])
+            entity_hits = sum(any(tok in item["prompt"].lower() for tok in tokens) for item in valid)
+            if entity_hits < min(2, count):
+                raise ValueError("visual planner omitted mandatory key entities")
+
         log.info("YANDEX_VISUAL_PLAN_OK scenes=%s sections=%s subject=%s", count, sorted(section_ids), subject)
         print(
             f"YANDEX_VISUAL_PLAN_OK scenes={count} "
@@ -276,22 +393,28 @@ def editorial_prompts(
     count = max(1, min(5, int(count)))
     context = f"{headline}\n{article_markdown}"
     subjects = _travel_mentions(context)
+    subjects_en = [_place_en(s) for s in subjects]
+    entities = _key_visual_entities_en(context)
+    geo_guard = _geo_guard(context)
     comparison_words = re.search(
         r"\b(сравнен|сравнива|против|versus|\bvs\b|что выбрать|или)\b",
         context,
         re.I,
     )
-    is_comparison = len(subjects) >= 2 and (
+    is_comparison = len(subjects_en) >= 2 and (
         bool(comparison_words) or str(category or "").strip().lower() in {"сравнения", "что выбрать"}
     )
 
     rules = (
         "Photorealistic editorial travel photography, realistic architecture, landscapes, hotel interiors, "
         "food and people when appropriate, natural daylight and seasonal weather, 16:9 composition. "
-        "No readable text, signs, maps, logos, watermark, collage, split screen or fantasy elements. "
+        f"GEOGRAPHY GUARD: {geo_guard} "
+        + (f"MANDATORY VISUAL ENTITIES: {'; '.join(entities[:3])}. " if entities else "")
+        + "No readable text, signs, maps, logos, watermark, collage, split screen or fantasy elements. "
     )
+
     if is_comparison:
-        first, second = subjects[:2]
+        first, second = subjects_en[:2]
         planned = _render_visual_plan(
             _yandex_visual_plan(
                 headline,
@@ -299,6 +422,8 @@ def editorial_prompts(
                 count=count,
                 subject=f"{first} and {second}",
                 comparison_subjects=[first, second],
+                key_entities=entities,
+                geo_guard=geo_guard,
             ),
             rules=rules,
             subject=f"{first} and {second}",
@@ -331,7 +456,14 @@ def editorial_prompts(
         ]
         return prompts[:count]
 
-    subject = subjects[0] if subjects else (headline or "the destination or hotel discussed in the article").strip()[:220]
+    if subjects_en and entities:
+        subject = f"{subjects_en[0]} — {entities[0]}"
+    elif subjects_en:
+        subject = subjects_en[0]
+    elif entities:
+        subject = entities[0]
+    else:
+        subject = (headline or "the destination discussed in the article").strip()[:220]
 
     continuity = (
         f"Main travel subject in every frame: the exact same {subject}. Keep architecture, nature, "
@@ -344,6 +476,8 @@ def editorial_prompts(
             count=count,
             subject=subject,
             comparison_subjects=[],
+            key_entities=entities,
+            geo_guard=geo_guard,
         ),
         rules=rules,
         subject=subject,
@@ -352,58 +486,25 @@ def editorial_prompts(
     if planned:
         return planned
 
-    scenes = [
-        "Hero travel view: scenic exterior or landscape of the destination in soft natural daylight, editorial travel photography.",
-        "Hotel or accommodation scene: exterior facade or welcoming lobby/terrace with realistic architecture and natural light.",
-        "Local street, promenade or landmark view: authentic atmosphere, pedestrians and regional details without readable signs.",
-        "Nature or seasonal landscape around the destination: plausible weather, calm documentary composition.",
-        "Practical tourist scene: traveler with suitcase checking in or exploring the location, natural light, editorial photojournalism.",
-    ]
+    loc = subjects_en[0] if subjects_en else (headline or "the destination").strip()[:120]
+    if entities:
+        primary = entities[0]
+        scenes = [
+            f"Hero travel photo: {primary}, located in {loc}, natural daylight, documentary composition.",
+            f"Accommodation scene in {loc}: hotel exterior or terrace, local architecture, natural light.",
+            f"Resort buffet terrace scene in {loc}: food table, staff and guests; {primary} visible in background where appropriate.",
+            f"Local street or transport scene in {loc}: authentic tuk-tuks, boats or local vehicles, strictly no European architecture.",
+            f"Tourist planning scene in {loc}: traveler with documents and luggage, natural light, editorial travel photo.",
+        ]
+    else:
+        scenes = [
+            "Hero travel view: scenic exterior or landscape of the destination in soft natural daylight, editorial travel photography.",
+            "Hotel or accommodation scene: exterior facade or welcoming lobby/terrace with realistic architecture and natural light.",
+            "Local street, promenade or landmark view: authentic atmosphere, pedestrians and regional details without readable signs.",
+            "Nature or seasonal landscape around the destination: plausible weather, calm documentary composition.",
+            "Practical tourist scene: traveler with suitcase checking in or exploring the location, natural light, editorial photojournalism.",
+        ]
     return [rules + continuity + scene for scene in scenes[:count]]
-
-
-def generate_cloudflare_image(prompt: str, output_path: str | Path, *, quota_reserved: bool = False) -> dict:
-    """Generate one 1024x1024 FLUX Schnell JPEG and return measured usage."""
-    token = os.getenv('CLOUDFLARE_AI_API_TOKEN', '').strip()
-    account = os.getenv('CLOUDFLARE_ACCOUNT_ID', '').strip()
-    if not token or not account:
-        raise RuntimeError('CLOUDFLARE_AI_API_TOKEN/CLOUDFLARE_ACCOUNT_ID не настроены')
-    if not quota_reserved and not reserve_neurons(FLUX_SCHNELL_NEURONS_PER_IMAGE):
-        raise RuntimeError('Workers AI daily factory neuron budget exhausted')
-
-    url = f'https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{FLUX_MODEL}'
-    response = requests.post(
-        url,
-        headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'},
-        json={'prompt': prompt, 'steps': FLUX_STEPS},
-        timeout=180,
-    )
-    response.raise_for_status()
-    payload = response.json()
-    image64 = (payload.get('result') or {}).get('image')
-    if not image64:
-        raise RuntimeError('Cloudflare Workers AI response has no result.image')
-    raw = base64.b64decode(image64)
-    image = Image.open(io.BytesIO(raw))
-    image.load()
-    if image.width <= 0 or image.height <= 0:
-        raise RuntimeError('Generated image has invalid dimensions')
-
-    path = Path(output_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if image.mode != 'RGB':
-        image = image.convert('RGB')
-    image.save(path, format='JPEG', quality=92, optimize=True)
-
-    usage = (payload.get('result') or {}).get('usage') or payload.get('usage') or {}
-    measured = float(usage.get('neurons') or response.headers.get('cf-ai-neurons') or FLUX_SCHNELL_NEURONS_PER_IMAGE)
-    return {
-        'path': str(path),
-        'resolution': [image.width, image.height],
-        'neurons': measured,
-        'model': FLUX_MODEL,
-        'steps': FLUX_STEPS,
-    }
 
 
 def make_contact_sheet(images: list[str | Path], output_path: str | Path, headline: str = '') -> Path:
@@ -428,11 +529,8 @@ def make_contact_sheet(images: list[str | Path], output_path: str | Path, headli
 
     sheet = Image.new('RGB', (1920, height), 'white')
     draw = ImageDraw.Draw(sheet)
-    try:
-        title_font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 34)
-        number_font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 46)
-    except Exception:
-        title_font = number_font = None
+    title_font = _load_font(34, bold=True)
+    number_font = _load_font(46, bold=True)
 
     title = (headline or 'Набор изображений')[:100]
     draw.text((40, 25), title, fill='black', font=title_font)
@@ -567,5 +665,5 @@ def generate_cloudru_image(prompt: str, output_path: str | Path, *, quota_reserv
     }
 
 
-# Перезаписываем старое имя, чтобы image_batch.py вызывал новый генератор Cloud.ru
+# Старое имя используется в image_batch.py, переопределяем на новый генератор Cloud.ru
 generate_cloudflare_image = generate_cloudru_image
