@@ -13,7 +13,7 @@ BASE_URL = "https://dzen.guru"
 # Slugs рубрики "Путешествия" на dzen.guru (пробуем по очереди)
 _TRAVEL_NICHE_SLUGS = ("puteshestviya", "turizm", "travel")
 # Точный topicId можно переопределить через .env (DZEN_TRAVEL_TOPIC_ID)
-_TRAVEL_TOPIC_ID = os.getenv("DZEN_TRAVEL_TOPIC_ID", "10").strip() or "10"
+_TRAVEL_TOPIC_ID = os.getenv("DZEN_TRAVEL_TOPIC_ID", "14").strip() or "14"
 
 NICHE_URL = f"{BASE_URL}/channels/niche/{_TRAVEL_NICHE_SLUGS[0]}"
 TRAVEL_CATALOG_URL = (
