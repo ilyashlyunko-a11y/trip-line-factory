@@ -3,7 +3,7 @@ from pathlib import Path
 from db import add_metric, connect
 from title_lab import rank_titles
 
-CATEGORIES=['Что купить','Стоит ли брать','Экономия','Сравнения','Авто-технологии']
+CATEGORIES=['Куда поехать','Где остановиться','Маршруты','Экономия','Сравнения']
 STRATEGY_PATH=Path('data/strategy.json')
 
 def import_metrics(path):

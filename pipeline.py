@@ -99,7 +99,7 @@ def generate_batch():
 
                 # Keep the local cover only for the legacy publication queue.
                 # The final DOCX package uses the user-approved FLUX image set.
-                image = make_cover(chosen, data.get("category", "Авто"))
+                image = make_cover(chosen, data.get("category", "Куда поехать"))
                 path = save_to_queue(data, image)
                 aid = add_article(topic["id"], chosen, path, True, "", data.get("category", ""), image, "queued")
                 add_title_candidates(aid, candidates, chosen)
@@ -113,7 +113,7 @@ def generate_batch():
                 audit = data.get("ai_quality_audit", {})
                 audit_score = audit.get("total_score", "—")
                 header = (
-                    f"🚗 Авто без переплаты\nМатериал {made + 1}/{ARTICLES_PER_DAY}\n\n{chosen}\n"
+                    f"✈️ Trip Line\nМатериал {made + 1}/{ARTICLES_PER_DAY}\n\n{chosen}\n"
                     f"Категория: {data.get('category', '')}\nПроверка: ✅ PROFESSIONAL PASS\n"
                     f"Quality gate: {quality['score']}/100\nНезависимый AI-аудит: {audit_score}/100\n"
                     f"Слов: {quality['words']}\nПодзаголовков: {quality.get('headings', '—')}\n"
@@ -172,19 +172,19 @@ def generate_batch():
         if made == 0:
             if fatal_provider_error:
                 notify(
-                    "⚠️ Авто без переплаты: генерация остановлена на уровне AI-провайдера после "
+                    "⚠️ Trip Line: генерация остановлена на уровне AI-провайдера после "
                     f"{attempted} попытки. Причина: {fatal_provider_error[:900]}"
                 )
             elif quality_rejected > 0 and quality_rejected + crashed >= attempted:
                 notify(
-                    "⚠️ Авто без переплаты: материал создан, но не прошёл финальный professional quality gate. "
+                    "⚠️ Trip Line: материал создан, но не прошёл финальный professional quality gate. "
                     f"Отклонено по качеству: {quality_rejected}; технических сбоев: {crashed}."
                 )
             elif crashed >= attempted and attempted > 0:
                 notify(
-                    "⚠️ Авто без переплаты: ни одной статьи не создано — все попытки упали "
+                    "⚠️ Trip Line: ни одной статьи не создано — все попытки упали "
                     f"с ошибкой ДО проверки качества, попыток: {attempted}."
                 )
             else:
-                notify("⚠️ Авто без переплаты: ни один материал не прошёл professional quality gate. Брак не отправлен и не поставлен в публикацию.")
+                notify("⚠️ Trip Line: ни один материал не прошёл professional quality gate. Брак не отправлен и не поставлен в публикацию.")
         return made
