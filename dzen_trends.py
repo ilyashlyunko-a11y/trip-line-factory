@@ -122,17 +122,14 @@ def _fetch_channel_metrics(slug: str) -> dict | None:
 
 def _fetch_niche_embedded(target: int) -> list[dict]:
     """Try travel niche slugs in order; return embedded metrics if enough found."""
-    last_error: Exception | None = None
     for slug in _TRAVEL_NICHE_SLUGS:
         url = f"{BASE_URL}/channels/niche/{slug}"
         try:
             embedded = parse_travel_channels(_get(url).text)
             if len(embedded) >= target:
                 return embedded[:target]
-        except Exception as exc:
-            last_error = exc
-    if last_error:
-        raise last_error
+        except Exception:
+            continue
     return []
 
 
