@@ -37,6 +37,7 @@ jobs:
       - name: Create environment file
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           YANDEX_API_KEY: ${{ secrets.YANDEX_API_KEY }}
           YANDEX_FOLDER_ID: ${{ secrets.YANDEX_FOLDER_ID }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -46,9 +47,10 @@ jobs:
         run: |
           {
             echo "TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN"
+            echo "OPENROUTER_API_KEY=$OPENROUTER_API_KEY"
+            echo "YANDEX_MODEL=yandexgpt-5.1"
             echo "YANDEX_API_KEY=$YANDEX_API_KEY"
             echo "YANDEX_FOLDER_ID=$YANDEX_FOLDER_ID"
-            echo "YANDEX_MODEL=yandexgpt/latest"
             echo "TELEGRAM_CHAT_ID=$TELEGRAM_CHAT_ID"
             echo "CLOUDFLARE_API_TOKEN=$CLOUDFLARE_API_TOKEN"
             echo "CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID"
