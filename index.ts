@@ -153,7 +153,7 @@ async function dispatchWorkflow(env: Env, workflow: string, inputs: Record<strin
       "Authorization": `Bearer ${env.WORKFLOW_TRIGGER_TOKEN}`,
       "Accept": "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "dzen-auto-control-worker",
+      "User-Agent": "trip-line-control-worker",
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ ref:"main", inputs }),
@@ -424,7 +424,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url=new URL(req.url);
     if (url.pathname==="/health") return json({
-      ok:true,service:"dzen-auto-control",
+      ok:true,service:"trip-line-control",
       telegram_token_configured:Boolean(env.TELEGRAM_BOT_TOKEN),
       telegram_chat_configured:Boolean(env.TELEGRAM_CHAT_ID),
       control_secret_configured:Boolean(env.CONTROL_SECRET),
