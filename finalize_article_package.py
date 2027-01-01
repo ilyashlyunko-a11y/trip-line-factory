@@ -17,6 +17,48 @@ from document_packager import MAX_APPROVED_IMAGES, MIN_APPROVED_IMAGES, build_ar
 from telegram_notify import send_document
 
 
+_PLACE_CAPTIONS = {
+    "таиланд": "Таиланд",
+    "пхукет": "Пхукет",
+    "паттайя": "Паттайя",
+    "бангкок": "Бангкок",
+    "самуи": "Самуи",
+    "краби": "Краби",
+    "вьетнам": "Вьетнам",
+    "нячанг": "Нячанг",
+    "муйне": "Муйне",
+    "турция": "Турция",
+    "анталья": "Анталья",
+    "стамбул": "Стамбул",
+    "египет": "Египет",
+    "хургада": "Хургада",
+    "оаэ": "ОАЭ",
+    "дубай": "Дубай",
+    "сочи": "Сочи",
+    "красная поляна": "Красная Поляна",
+    "крым": "Крым",
+    "москва": "Москва",
+    "санкт-петербург": "Санкт-Петербург",
+    "казань": "Казань",
+    "бали": "Бали",
+    "индонезия": "Индонезия",
+    "грузия": "Грузия",
+    "тбилиси": "Тбилиси",
+    "армения": "Армения",
+    "ереван": "Ереван",
+    "казахстан": "Казахстан",
+    "алматы": "Алматы",
+    "хорватия": "Хорватия",
+    "дубровник": "Дубровник",
+    "италия": "Италия",
+    "испания": "Испания",
+    "греция": "Греция",
+    "кипр": "Кипр",
+    "черногория": "Черногория",
+    "швейцария": "Швейцария",
+}
+
+
 def _find_batch_folder(root: Path, batch_id: int) -> Path:
     matches = [p for p in root.rglob(f'batch_{batch_id}') if p.is_dir()]
     if not matches:
@@ -44,15 +86,92 @@ def _subject_label(headline: str) -> str:
     return text[:90] or 'Направление из материала'
 
 
-def _captions(headline: str, image_count: int) -> list[str]:
-    """Human-facing editorial captions, not technical camera-angle labels."""
-    subject = _subject_label(headline)
-    templates = [
-        f'{subject}: атмосфера и детали локации, которые помогают представить поездку в реальных условиях.',
-        f'{subject}: общий вид и окружение хорошо передают характер места и сезонные особенности.',
-        f'{subject} в обычной туристической среде: такой кадр помогает оценить реальный масштаб и атмосферу места.',
-    ]
-    return templates[:image_count]
+def _detect_place(text: str) -> str:
+    low = (text or '').lower()
+    for ru, display in _PLACE_CAPTIONS.items():
+        if ru in low:
+            return display
+    return ""
+
+
+def _caption_from_prompt(prompt: str, place: str, index: int) -> str:
+    p = (prompt or "").lower()
+    loc = place or "локация из материала"
+
+    if "elephant" in p or "слон" in p:
+        if "buffet" in p or "terrace" in p or "фуршет" in p or "террас" in p:
+            return f"Слон у открытой террасы отеля в {loc}: наглядный пример близости дикой природы и курортной зоны."
+        return f"Дикая природа рядом с курортом в {loc}: слон в естественной среде, которую важно учитывать при выборе жилья."
+    if "monkey" in p or "обезьян" in p:
+        return f"Обезьяны рядом с курортной зоной в {loc}: почему важно соблюдать правила поведения и не кормить животных."
+    if "crocodile" in p or "крокодил" in p:
+        return f"Водоём и дикая фауна в {loc}: что проверить перед прогулкой у воды."
+    if "beach" in p or "пляж" in p:
+        return f"Пляжная зона в {loc}: как выбрать безопасный и удобный участок для отдыха."
+    if "hotel" in p or "resort" in p or "accommodation" in p or "отель" in p or "жиль" in p:
+        return f"Размещение в {loc}: на что смотреть при выборе отеля и проверке правил проживания."
+    if "temple" in p or "храм" in p:
+        return f"Храмовая архитектура в {loc}: детали маршрута и правила посещения."
+    if "market" in p or "street" in p or "tuk-tuk" in p or "рынок" in p or "улиц" in p:
+        return f"Городская среда и транспорт в {loc}: местный колорит и практичные способы передвижения."
+    if "boat" in p or "longtail" in p or "лодк" in p:
+        return f"Водный транспорт и побережье в {loc}: как планировать прогулки и переезды."
+    if "luggage" in p or "documents" in p or "traveler" in p or "турист" in p:
+        return f"Подготовка к поездке в {loc}: документы, багаж и чек-лист перед выездом."
+    if "buffet" in p or "food" in p or "террас" in p or "фуршет" in p:
+        return f"Открытая терраса и питание в {loc}: как избежать лишних расходов и неприятных сюрпризов."
+
+    if index == 1:
+        return f"Общий вид {loc}: атмосфера и детали, которые помогают представить поездку."
+    if index == 2:
+        return f"Инфраструктура и окружение в {loc}: что важно проверить до бронирования."
+    return f"Практический кадр из поездки в {loc}: детали, влияющие на комфорт и бюджет."
+
+
+def _caption_from_section(section: str, place: str) -> str:
+    s = (section or "").strip()
+    loc = place or "локация из материала"
+    if not s:
+        return f"Практический кадр из поездки в {loc}: детали, влияющие на комфорт и бюджет."
+    return f"Раздел «{s}»: иллюстрация к рекомендациям для поездки в {loc}."
+
+
+def _captions(headline: str, image_count: int, *, article_markdown: str = "", candidates: list[dict] | None = None) -> list[str]:
+    """Human-facing editorial captions tied to each image's actual context, not just the headline."""
+    candidates = list(candidates or [])
+    combined = f"{headline}\n{article_markdown}"
+    place = _detect_place(combined)
+    fallback_subject = _subject_label(headline)
+
+    captions: list[str] = []
+    for idx in range(image_count):
+        item = candidates[idx] if idx < len(candidates) and isinstance(candidates[idx], dict) else {}
+        section = str(item.get("section_heading") or item.get("heading") or "").strip()
+        prompt = str(item.get("prompt") or item.get("image_prompt") or "").strip()
+        explicit_caption = str(item.get("caption") or "").strip()
+
+        if explicit_caption:
+            captions.append(explicit_caption[:220])
+            continue
+
+        if prompt:
+            captions.append(_caption_from_prompt(prompt, place, idx + 1))
+            continue
+
+        if section:
+            captions.append(_caption_from_section(section, place))
+            continue
+
+        # Fallback: vary by index using place/subject, never repeating the whole headline
+        loc = place or fallback_subject or "локация из материала"
+        templates = [
+            f"Общий вид и атмосфера {loc}: что помогает представить поездку в реальных условиях.",
+            f"Окружение и инфраструктура {loc}: детали, на которые стоит обратить внимание при планировании.",
+            f"Практический кадр из поездки в {loc}: сезонные особенности и комфорт путешественника.",
+        ]
+        captions.append(templates[idx % len(templates)])
+
+    return captions
 
 
 def main():
@@ -85,6 +204,7 @@ def main():
         raise SystemExit(f'Quality-approved article #{args.article_id} not found')
     article = articles[0]
     headline = str(article.get('headline') or '')
+    article_markdown = str(article.get('article_markdown') or '')
 
     batch_folder = _find_batch_folder(Path(args.source_root), args.batch_id)
     candidates = json.loads(batch.get('candidate_json') or '[]')
@@ -97,11 +217,16 @@ def main():
         raise SystemExit('One or more approved image files are missing from source artifact')
 
     image_count = len(images)
-    captions = _captions(headline, image_count)
+    captions = _captions(
+        headline,
+        image_count,
+        article_markdown=article_markdown,
+        candidates=candidates,
+    )
     folder, docx_path, zip_path = build_article_package(
         article_id=args.article_id,
         headline=headline,
-        article_markdown=str(article.get('article_markdown') or ''),
+        article_markdown=article_markdown,
         approved_images=images,
         output_root='data/packages',
         captions=captions,
