@@ -1,14 +1,13 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "dzen-auto-control",
+  "name": "trip-line-control",
   "main": "index.ts",
   "compatibility_date": "2026-09-04",
-
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "dzen-auto",
-      "database_id": "a6fde443-767f-43cd-bd6d-d4aae27e9e5d"
+      "database_name": "trip-line-auto",
+      "database_id": "7d671f89-b287-4ce4-8f83-2384ce7b7fbd"
     }
   ]
 }
