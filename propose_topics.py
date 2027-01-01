@@ -20,11 +20,13 @@ CHOICE_COUNT = 5
 
 
 def _tokens(text: str) -> set[str]:
-    words = re.findall(r"[a-zа-я0-9]+", (text or "").lower())
+    words = re.findall(r"[a-zа-яё0-9]+", (text or "").lower())
     stop = {
-        "авто", "автомобиль", "машина", "новый", "новая", "новые", "рынок", "россия",
-        "купить", "стоит", "цена", "обзор", "тест", "года", "год", "что", "как", "для",
-        "the", "new", "car", "review", "price", "with", "from",
+        "отель", "отели", "курорт", "курорты", "поездка", "поездки", "путешествие",
+        "новый", "новая", "новые", "рынок", "россия", "россии",
+        "купить", "стоит", "цена", "цены", "обзор", "гид", "года", "год",
+        "что", "как", "для", "или", "где", "куда",
+        "the", "new", "travel", "trip", "hotel", "resort", "review", "price", "with", "from",
     }
     return {w for w in words if len(w) >= 3 and w not in stop}
 
@@ -59,9 +61,13 @@ def _history() -> list[str]:
     return [str(x.get("title") or "") for x in result.get("results", []) if x.get("title")]
 
 
-def _clean_vehicle_name(title: str) -> str:
+def _clean_topic_name(title: str) -> str:
     text = re.sub(r",?\s*20\d{2}\s*г\.?\s*$", "", (title or "").strip(), flags=re.I)
-    return text.strip(" ,.-") or (title or "Автомобиль").strip()
+    return text.strip(" ,.-") or (title or "Направление").strip()
+
+
+# Совместимость со старым именем функции
+_clean_vehicle_name = _clean_topic_name
 
 
 def _source_entry(item: dict) -> dict:
@@ -88,18 +94,19 @@ def _derived(title: str, fmt: str, items: list[dict], bonus: float = 0.0) -> dic
     trend = max(items, key=lambda x: int(x.get("trend_views") or 0), default={})
     brief_by_format = {
         "comparison": (
-            "Сделай честное практическое сравнение нескольких автомобилей. Сравнивай только те характеристики, "
-            "которые подтверждаются приложенными источниками; не выдумывай комплектации, цены и типичные поломки. "
+            "Сделай честное практическое сравнение нескольких направлений, курортов или отелей. "
+            "Сравнивай только те характеристики, которые подтверждаются приложенными источниками; "
+            "не выдумывай цены, расстояния, условия бронирования и рейтинги. "
             "Главный вопрос — кому какой вариант подходит и почему."
         ),
         "practical": (
-            "Сделай практический материал для человека, который рассматривает покупку этой машины с пробегом. "
-            "Отделяй подтверждённые источником факты от универсальных советов по осмотру автомобиля. "
-            "Не приписывай модели неисправности или расходы, которых нет в источнике."
+            "Сделай практический материал для человека, который планирует поездку и выбирает жильё или маршрут. "
+            "Отделяй подтверждённые источником факты от универсальных советов путешественнику. "
+            "Не приписывай отелю или направлению особенности, которых нет в источнике."
         ),
         "market": (
-            "Сделай широкую редакционную подборку по нескольким свежим автомобильным темам. "
-            "Покажи различия сценариев покупки и целевой аудитории. Все конкретные факты и цифры привязывай "
+            "Сделай широкую редакционную подборку по нескольким свежим туристическим темам. "
+            "Покажи различия сценариев поездок и целевой аудитории. Все конкретные факты и цифры привязывай "
             "к соответствующему источнику; не превращай материал в список несвязанных новостей."
         ),
     }
@@ -133,7 +140,7 @@ def build_diverse_choices(candidates: list[dict], history: list[str] | None = No
         raise RuntimeError(f"Not enough fresh source topics for diverse choice set: {len(fresh)}")
 
     choices: list[dict] = []
-    # Two strong single-car stories.
+    # Two strong single-destination / single-hotel stories.
     for base in fresh[:2]:
         direct = dict(base)
         direct["format"] = "single"
@@ -143,49 +150,50 @@ def build_diverse_choices(candidates: list[dict], history: list[str] | None = No
     compare_items = fresh[2:5]
     if len(compare_items) < 3:
         compare_items += fresh[: 3 - len(compare_items)]
-    compare_names = [_clean_vehicle_name(x.get("title", "")) for x in compare_items]
+    compare_names = [_clean_topic_name(x.get("title", "")) for x in compare_items]
     choices.append(_derived(
-        f"Что выбрать: {compare_names[0]}, {compare_names[1]} или {compare_names[2]} — сравниваем варианты для реальной покупки",
+        f"Что выбрать: {compare_names[0]}, {compare_names[1]} или {compare_names[2]} — сравниваем варианты для реальной поездки",
         "comparison",
         compare_items,
         bonus=4.0,
     ))
 
-    # One practical ownership/buying angle.
+    # One practical trip-planning / hotel-check angle.
     practical = fresh[5] if len(fresh) > 5 else fresh[-1]
-    practical_name = _clean_vehicle_name(practical.get("title", ""))
+    practical_name = _clean_topic_name(practical.get("title", ""))
     choices.append(_derived(
-        f"{practical_name} с пробегом: что проверить перед покупкой и кому такой автомобиль подойдёт",
+        f"{practical_name}: что проверить перед поездкой и кому такой вариант подойдёт",
         "practical",
         [practical],
         bonus=3.0,
     ))
 
-    # One broad selection/market story using several sources, not one specific car.
+    # One broad selection/market story using several sources.
     market_items = fresh[6:11] if len(fresh) >= 11 else fresh[:5]
-    market_names = [_clean_vehicle_name(x.get("title", "")) for x in market_items[:5]]
     choices.append(_derived(
-        "Пять интересных автомобилей из свежей повестки: что выбрать под разные задачи и бюджет",
+        "Пять интересных направлений и отелей из свежей повестки: что выбрать под разные задачи и бюджет",
         "market",
         market_items[:5],
         bonus=2.0,
     ))
 
-    # Final history guard for derived titles. If a synthesized angle was used recently,
-    # keep the format but rotate its source base and wording instead of falling back to five single-car topics.
     final: list[dict] = []
     final_seen = list(history)
-    labels = {"single": "🚗 Модель", "comparison": "⚖️ Сравнение", "practical": "🔧 Практика", "market": "📊 Подборка"}
+    labels = {
+        "single": "✈️ Направление",
+        "comparison": "⚖️ Сравнение",
+        "practical": "🧳 Практика",
+        "market": "📊 Подборка",
+    }
     for item in choices:
         title = str(item.get("title") or "")
         if _too_similar(title, final_seen) and item.get("format") != "single":
             title = f"{title} — свежий разбор"
             item["title"] = title
-        item["format_label"] = labels.get(str(item.get("format")), "🚗 Тема")
+        item["format_label"] = labels.get(str(item.get("format")), "✈️ Тема")
         final.append(item)
         final_seen.append(title)
     return final[:CHOICE_COUNT]
-
 
 
 def _extract_json(text: str) -> dict:
@@ -216,9 +224,9 @@ def _yandex_json(prompt: str, max_tokens: int = 7000) -> dict:
                 {
                     "role": "system",
                     "text": (
-                        "Ты главный редактор автомобильного медиа. Принимай решения по читательской "
+                        "Ты главный редактор туристического медиа (Trip Line). Принимай решения по читательской "
                         "пользе, намерению аудитории, актуальности, доказательной базе и разнообразию "
-                        "форматов. Не используй простое совпадение слов или названий моделей как главный критерий. "
+                        "форматов. Не используй простое совпадение слов или названий курортов/отелей как главный критерий. "
                         "Верни только валидный JSON."
                     ),
                 },
@@ -262,9 +270,9 @@ def _editorial_profile(custom: list[dict]) -> dict | None:
         for x in custom[-50:]
     ]
     prompt = f"""Проанализируй историю тем, которые владелец канала предложил лично.
-Это не задача поиска похожих марок или слов. Выведи устойчивую редакционную стратегию:
-- какие решения и проблемы владельцев автомобилей интересуют аудиторию;
-- какие читательские сценарии, риски, конфликты и вопросы выбора повторяются;
+Это не задача поиска похожих названий или слов. Выведи устойчивую редакционную стратегию:
+- какие решения и проблемы путешественников интересуют аудиторию;
+- какие читательские сценарии, риски, конфликты и вопросы выбора поездки/отеля повторяются;
 - какие форматы и углы подачи предпочтительны;
 - какие темы нельзя предлагать только из-за поверхностной схожести;
 - как соединять этот профиль со свежими сигналами Дзена и реальными источниками.
@@ -311,7 +319,7 @@ def _professional_choices(candidates: list[dict], history: list[str], profile: d
                 "channel": str(item.get("trend_channel") or ""),
             },
         })
-    prompt = f"""Выбери пять новых тем для автомобильного канала как профессиональный главный редактор.
+    prompt = f"""Выбери пять новых тем для туристического канала Trip Line как профессиональный главный редактор.
 
 РЕДАКЦИОННЫЙ ПРОФИЛЬ, построенный минимум по 10 личным темам владельца:
 {json.dumps(profile, ensure_ascii=False)}
@@ -324,9 +332,9 @@ def _professional_choices(candidates: list[dict], history: list[str], profile: d
 
 Правила:
 1. Сначала оцени читательское намерение, практическую пользу, риск переплаты/ошибки, актуальность и силу источников.
-2. Совпадение марки, модели или отдельных слов с историей владельца само по себе ничего не доказывает.
-3. Не объединяй несопоставимые объекты: рыночную статистику нельзя ставить как автомобиль в сравнении моделей.
-4. Нужны разные форматы: конкретная модель, практический разбор, честное сравнение сопоставимых машин, рыночная/правовая тема и одна сильная тема по редакционному профилю.
+2. Совпадение курорта, страны или отдельных слов с историей владельца само по себе ничего не доказывает.
+3. Не объединяй несопоставимые объекты: новостную статистику нельзя ставить как отель или направление в сравнении вариантов.
+4. Нужны разные форматы: конкретное направление/отель, практический разбор, честное сравнение сопоставимых вариантов, рыночная/туристическая тема и одна сильная тема по редакционному профилю.
 5. Каждый вариант обязан опираться только на указанные source_indices.
 6. Заголовки должны быть естественными, конкретными и без дешёвого кликбейта.
 7. Не копируй личные темы владельца; развивай их редакционную логику на свежем материале.
@@ -349,8 +357,11 @@ def _professional_choices(candidates: list[dict], history: list[str], profile: d
     if not isinstance(raw_choices, list) or len(raw_choices) != 5:
         raise ValueError("Editorial selector did not return exactly five choices")
     labels = {
-        "single": "🚗 Модель", "practical": "🔧 Практика", "comparison": "⚖️ Сравнение",
-        "market": "📊 Рынок", "editorial": "🎯 По твоим темам",
+        "single": "✈️ Направление",
+        "practical": "🧳 Практика",
+        "comparison": "⚖️ Сравнение",
+        "market": "📊 Рынок",
+        "editorial": "🎯 По твоим темам",
     }
     final = []
     for position, choice in enumerate(raw_choices):
@@ -383,18 +394,19 @@ def _professional_choices(candidates: list[dict], history: list[str], profile: d
         final.append(item)
     return final
 
+
 def _send_choices(group_id: str, choices: list[dict], profile_count: int = 0) -> int:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         raise RuntimeError("TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID не настроены")
     lines = [
-        "🧭 Выбери тему для следующей статьи",
+        "🧭 Выбери тему для следующей статьи Trip Line",
         "",
         "Теперь варианты специально разных форматов. Фабрика НЕ начнёт писать статью, пока ты не выберешь один:",
-        *( [f"🎯 Учтён редакционный профиль по {profile_count} твоим темам.", ""] if profile_count >= 10 else [""] ),
+        *([f"🎯 Учтён редакционный профиль по {profile_count} твоим темам.", ""] if profile_count >= 10 else [""]),
     ]
     keyboard = []
     for idx, item in enumerate(choices, 1):
-        label = str(item.get("format_label") or "🚗 Тема")
+        label = str(item.get("format_label") or "✈️ Тема")
         lines.append(f"{idx}. {label} · {item['title']}")
         if item.get("trend_views"):
             lines.append(f"   Сигнал Дзена: {int(item['trend_views']):,} просмотров".replace(",", " "))
