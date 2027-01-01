@@ -17,6 +17,10 @@ on:
         description: 'Original artifact hint (kept for callback compatibility)'
         required: false
         default: ''
+      force_resend:
+        description: 'Force resend ZIP to Telegram even if already delivered'
+        required: false
+        default: 'false'
 
 permissions:
   contents: read
@@ -67,6 +71,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Send individual article ZIP to Telegram once
+        env:
+          FORCE_RESEND_ARTICLE_PACKAGE: ${{ inputs.force_resend }}
         run: python deliver_article_package.py
       - name: Aggregate and send daily package when 3 are ready
         env:
@@ -78,5 +84,3 @@ jobs:
         with:
           name: daily-package-${{ github.run_number }}
           path: data/daily_packages/*.zip
-          if-no-files-found: ignore
-          retention-days: 7
