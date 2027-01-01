@@ -17,46 +17,65 @@ from document_packager import MAX_APPROVED_IMAGES, MIN_APPROVED_IMAGES, build_ar
 from telegram_notify import send_document
 
 
-_PLACE_CAPTIONS = {
-    "таиланд": "Таиланд",
-    "пхукет": "Пхукет",
-    "паттайя": "Паттайя",
-    "бангкок": "Бангкок",
-    "самуи": "Самуи",
-    "краби": "Краби",
-    "вьетнам": "Вьетнам",
-    "нячанг": "Нячанг",
-    "муйне": "Муйне",
-    "турция": "Турция",
-    "анталья": "Анталья",
-    "стамбул": "Стамбул",
-    "египет": "Египет",
-    "хургада": "Хургада",
-    "оаэ": "ОАЭ",
-    "дубай": "Дубай",
-    "сочи": "Сочи",
-    "красная поляна": "Красная Поляна",
-    "крым": "Крым",
-    "москва": "Москва",
-    "санкт-петербург": "Санкт-Петербург",
-    "казань": "Казань",
-    "бали": "Бали",
-    "индонезия": "Индонезия",
-    "грузия": "Грузия",
-    "тбилиси": "Тбилиси",
-    "армения": "Армения",
-    "ереван": "Ереван",
-    "казахстан": "Казахстан",
-    "алматы": "Алматы",
-    "хорватия": "Хорватия",
-    "дубровник": "Дубровник",
-    "италия": "Италия",
-    "испания": "Испания",
-    "греция": "Греция",
-    "кипр": "Кипр",
-    "черногория": "Черногория",
-    "швейцария": "Швейцария",
+# Страны/города -> предложный падеж для подписей ("в Таиланде", "на Пхукете", ...)
+_PLACE_IN = {
+    "таиланд": "в Таиланде",
+    "пхукет": "на Пхукете",
+    "паттайя": "в Паттайе",
+    "бангкок": "в Бангкоке",
+    "самуи": "на Самуи",
+    "краби": "в Краби",
+    "пхи-пхи": "на Пхи-Пхи",
+    "вьетнам": "во Вьетнаме",
+    "нячанг": "в Нячанге",
+    "муйне": "в Муйне",
+    "фантьет": "в Фантьете",
+    "турция": "в Турции",
+    "анталья": "в Анталье",
+    "стамбул": "в Стамбуле",
+    "бодрум": "в Бодруме",
+    "египет": "в Египте",
+    "хургада": "в Хургаде",
+    "шарм-эш-шейх": "в Шарм-эш-Шейхе",
+    "оаэ": "в ОАЭ",
+    "дубай": "в Дубае",
+    "абу-даби": "в Абу-Даби",
+    "сочи": "в Сочи",
+    "красная поляна": "в Красной Поляне",
+    "крым": "в Крыму",
+    "москва": "в Москве",
+    "санкт-петербург": "в Санкт-Петербурге",
+    "казань": "в Казани",
+    "бали": "на Бали",
+    "индонезия": "в Индонезии",
+    "грузия": "в Грузии",
+    "тбилиси": "в Тбилиси",
+    "армения": "в Армении",
+    "ереван": "в Ереване",
+    "казахстан": "в Казахстане",
+    "алматы": "в Алматы",
+    "хорватия": "в Хорватии",
+    "дубровник": "в Дубровнике",
+    "италия": "в Италии",
+    "испания": "в Испании",
+    "греция": "в Греции",
+    "кипр": "на Кипре",
+    "черногория": "в Черногории",
+    "швейцария": "в Швейцарии",
 }
+
+_SCENE_MARKERS = (
+    "Hero travel photo:",
+    "Hero travel view:",
+    "Accommodation scene in",
+    "Accommodation scene",
+    "Hotel or accommodation scene",
+    "Resort buffet terrace scene",
+    "Local street or transport scene",
+    "Local street, promenade or landmark view",
+    "Tourist planning scene",
+    "Practical tourist scene",
+)
 
 
 def _find_batch_folder(root: Path, batch_id: int) -> Path:
@@ -86,88 +105,125 @@ def _subject_label(headline: str) -> str:
     return text[:90] or 'Направление из материала'
 
 
-def _detect_place(text: str) -> str:
+def _detect_place_in(text: str) -> str:
     low = (text or '').lower()
-    for ru, display in _PLACE_CAPTIONS.items():
+    for ru, phrase in _PLACE_IN.items():
         if ru in low:
-            return display
+            return phrase
     return ""
 
 
-def _caption_from_prompt(prompt: str, place: str, index: int) -> str:
-    p = (prompt or "").lower()
-    loc = place or "локация из материала"
+def _scene_part(prompt: str) -> str:
+    """Return only the scene description, without shared guard/continuity rules."""
+    p = prompt or ""
+    for marker in _SCENE_MARKERS:
+        idx = p.find(marker)
+        if idx >= 0:
+            return p[idx:]
+    return p
 
-    if "elephant" in p or "слон" in p:
-        if "buffet" in p or "terrace" in p or "фуршет" in p or "террас" in p:
-            return f"Слон у открытой террасы отеля в {loc}: наглядный пример близости дикой природы и курортной зоны."
-        return f"Дикая природа рядом с курортом в {loc}: слон в естественной среде, которую важно учитывать при выборе жилья."
-    if "monkey" in p or "обезьян" in p:
-        return f"Обезьяны рядом с курортной зоной в {loc}: почему важно соблюдать правила поведения и не кормить животных."
-    if "crocodile" in p or "крокодил" in p:
-        return f"Водоём и дикая фауна в {loc}: что проверить перед прогулкой у воды."
-    if "beach" in p or "пляж" in p:
-        return f"Пляжная зона в {loc}: как выбрать безопасный и удобный участок для отдыха."
-    if "hotel" in p or "resort" in p or "accommodation" in p or "отель" in p or "жиль" in p:
-        return f"Размещение в {loc}: на что смотреть при выборе отеля и проверке правил проживания."
-    if "temple" in p or "храм" in p:
-        return f"Храмовая архитектура в {loc}: детали маршрута и правила посещения."
-    if "market" in p or "street" in p or "tuk-tuk" in p or "рынок" in p or "улиц" in p:
-        return f"Городская среда и транспорт в {loc}: местный колорит и практичные способы передвижения."
-    if "boat" in p or "longtail" in p or "лодк" in p:
-        return f"Водный транспорт и побережье в {loc}: как планировать прогулки и переезды."
-    if "luggage" in p or "documents" in p or "traveler" in p or "турист" in p:
-        return f"Подготовка к поездке в {loc}: документы, багаж и чек-лист перед выездом."
-    if "buffet" in p or "food" in p or "террас" in p or "фуршет" in p:
-        return f"Открытая терраса и питание в {loc}: как избежать лишних расходов и неприятных сюрпризов."
+
+def _caption_from_section(section: str, place_in: str) -> str:
+    s = (section or "").strip()
+    loc = place_in or "в выбранной локации"
+    if not s:
+        return f"Практический кадр {loc}: детали, влияющие на комфорт и бюджет."
+    return f"Раздел «{s}»: иллюстрация к рекомендациям {loc}."
+
+
+def _caption_from_prompt(prompt: str, place_in: str, index: int) -> str:
+    p = (prompt or "").strip()
+    loc = place_in or "в выбранной локации"
+
+    # 1) Если промпт привязан к разделу статьи — используем название раздела
+    m = re.search(r"Editorial source section:\s*(.+?)\.\s", p)
+    if m:
+        return _caption_from_section(m.group(1).strip(), place_in)
+
+    # 2) Иначе работаем только с "сценой", без общих правил
+    low = _scene_part(p).lower()
+
+    if "elephant" in low or "слон" in low:
+        if "buffet" in low or "terrace" in low or "фуршет" in low or "террас" in low:
+            return f"Слон у открытой террасы отеля {loc}: наглядный пример близости дикой природы и курортной зоны."
+        return f"Дикая природа рядом с курортом {loc}: слон в естественной среде, которую важно учитывать при выборе жилья."
+    if "monkey" in low or "обезьян" in low:
+        return f"Обезьяны рядом с курортной зоной {loc}: почему важно соблюдать правила поведения и не кормить животных."
+    if "crocodile" in low or "крокодил" in low:
+        return f"Водоём и дикая фауна {loc}: что проверить перед прогулкой у воды."
+    if "beach" in low or "пляж" in low or "sandy" in low:
+        return f"Пляжная зона {loc}: как выбрать безопасный и удобный участок для отдыха."
+    if "temple" in low or "храм" in low or "buddhist" in low:
+        return f"Храмовая архитектура {loc}: детали маршрута и правила посещения."
+    if "tuk-tuk" in low or "street market" in low or "market" in low or "street" in low or "рынок" in low or "улиц" in low:
+        return f"Городская среда и транспорт {loc}: местный колорит и практичные способы передвижения."
+    if "longtail" in low or "boat" in low or "лодк" in low or "катер" in low:
+        return f"Водный транспорт и побережье {loc}: как планировать прогулки и переезды."
+    if "buffet" in low or "food table" in low or "terrace" in low or "фуршет" in low or "террас" in low:
+        return f"Открытая терраса и питание {loc}: как избежать лишних расходов и неприятных сюрпризов."
+    if "luggage" in low or "documents" in low or "traveler" in low or "tourist" in low or "турист" in low:
+        return f"Подготовка к поездке {loc}: документы, багаж и чек-лист перед выездом."
+    if "hotel" in low or "resort" in low or "accommodation" in low or "отель" in low or "жиль" in low:
+        return f"Размещение {loc}: на что смотреть при выборе отеля и проверке правил проживания."
+    if "nature" in low or "landscape" in low or "forest" in low or "mountain" in low or "природ" in low:
+        return f"Природа и сезонные особенности {loc}: что учитывать при планировании прогулок."
+    if "scenic" in low or "hero" in low or "общий вид" in low:
+        return f"Общий вид {loc}: атмосфера и детали, которые помогают представить поездку."
 
     if index == 1:
         return f"Общий вид {loc}: атмосфера и детали, которые помогают представить поездку."
     if index == 2:
-        return f"Инфраструктура и окружение в {loc}: что важно проверить до бронирования."
-    return f"Практический кадр из поездки в {loc}: детали, влияющие на комфорт и бюджет."
-
-
-def _caption_from_section(section: str, place: str) -> str:
-    s = (section or "").strip()
-    loc = place or "локация из материала"
-    if not s:
-        return f"Практический кадр из поездки в {loc}: детали, влияющие на комфорт и бюджет."
-    return f"Раздел «{s}»: иллюстрация к рекомендациям для поездки в {loc}."
+        return f"Инфраструктура и окружение {loc}: что важно проверить до бронирования."
+    if index == 3:
+        return f"Практический кадр из поездки {loc}: сезонные особенности и комфорт путешественника."
+    if index == 4:
+        return f"Детали маршрута {loc}: на что обратить внимание при планировании."
+    return f"Заключительный кадр {loc}: общий вид и атмосфера места."
 
 
 def _captions(headline: str, image_count: int, *, article_markdown: str = "", candidates: list[dict] | None = None) -> list[str]:
-    """Human-facing editorial captions tied to each image's actual context, not just the headline."""
+    """Captions tied to each image's actual section/scene, never repeating the whole headline."""
     candidates = list(candidates or [])
     combined = f"{headline}\n{article_markdown}"
-    place = _detect_place(combined)
+    place_in = _detect_place_in(combined)
     fallback_subject = _subject_label(headline)
+
+    prompts = []
+    sections = []
+    for idx in range(image_count):
+        item = candidates[idx] if idx < len(candidates) and isinstance(candidates[idx], dict) else {}
+        prompts.append(str(item.get("prompt") or item.get("image_prompt") or "").strip())
+        sections.append(str(item.get("section_heading") or item.get("heading") or "").strip())
+
+    unique_prompts = {p.lower() for p in prompts if p}
+    use_prompts = len(unique_prompts) > 1
 
     captions: list[str] = []
     for idx in range(image_count):
         item = candidates[idx] if idx < len(candidates) and isinstance(candidates[idx], dict) else {}
-        section = str(item.get("section_heading") or item.get("heading") or "").strip()
-        prompt = str(item.get("prompt") or item.get("image_prompt") or "").strip()
         explicit_caption = str(item.get("caption") or "").strip()
-
         if explicit_caption:
             captions.append(explicit_caption[:220])
             continue
 
-        if prompt:
-            captions.append(_caption_from_prompt(prompt, place, idx + 1))
+        # Приоритет — раздел статьи, к которому привязана картинка
+        if sections[idx]:
+            captions.append(_caption_from_section(sections[idx], place_in))
             continue
 
-        if section:
-            captions.append(_caption_from_section(section, place))
+        # Иначе — по уникальному промпту сцены
+        if use_prompts and prompts[idx]:
+            captions.append(_caption_from_prompt(prompts[idx], place_in, idx + 1))
             continue
 
-        # Fallback: vary by index using place/subject, never repeating the whole headline
-        loc = place or fallback_subject or "локация из материала"
+        # Fallback (старый батч с одинаковыми/пустыми промптами): разнообразим по индексу
+        loc = place_in or fallback_subject or "в выбранной локации"
         templates = [
-            f"Общий вид и атмосфера {loc}: что помогает представить поездку в реальных условиях.",
-            f"Окружение и инфраструктура {loc}: детали, на которые стоит обратить внимание при планировании.",
-            f"Практический кадр из поездки в {loc}: сезонные особенности и комфорт путешественника.",
+            f"Общий вид {loc}: атмосфера и детали, которые помогают представить поездку в реальных условиях.",
+            f"Окружение и инфраструктура {loc}: что важно проверить до бронирования.",
+            f"Практический кадр {loc}: сезонные особенности и комфорт путешественника.",
+            f"Детали маршрута {loc}: на что обратить внимание при планировании.",
+            f"Заключительный кадр {loc}: общий вид и атмосфера места.",
         ]
         captions.append(templates[idx % len(templates)])
 
