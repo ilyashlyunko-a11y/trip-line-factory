@@ -69,6 +69,49 @@ def _extract(value: Any):
             return None
 
 
+def _clean_markdown_formatting(text: str) -> str:
+    text = text or ""
+
+    # 1) Распаковываем литеральные \n, \r, \t
+    text = (
+        text.replace("\\r\\n", "\n")
+            .replace("\\n", "\n")
+            .replace("\\r", "\n")
+            .replace("\\t", " ")
+    )
+
+    # 2) Убираем горизонтальные разделители ---
+    text = re.sub(r"(?m)^\s*---+\s*$", "", text)
+
+    # 3) Убираем лишний подзаголовок «## Лид»
+    text = re.sub(r"(?im)^#{1,6}\s+лид\s*$", "", text)
+
+    # 4) Отрезаем «**Факт-чек**», если он просочился в тело статьи
+    text = re.split(r"(?im)^\s*\*\*факт[\s\-‑–—]*чек[:\s]*\*\*.*$", text)[0]
+
+    # 5) Убираем нумерацию в заголовках: ## 1. -> ##
+    text = re.sub(r"(?m)^##\s+\d+[.)]\s*", "## ", text)
+
+    # 6) Убираем редакционные «оговорки для читателя»
+    disclaimers = [
+        r"однако\s+наличие\s+сертификатов\s+в\s+данном\s+случае\s+следует\s+рассматривать\s+как\s+общую\s+рекомендацию,\s*а\s+не\s+подтвержд[её]нный\s+факт;?",
+        r"информация\s+о\s+возможных\s+сборах[^.]*?представлена\s+как\s+общая\s+рекомендация,\s*а\s+не\s+как\s+подтвержд[её]нный\s+факт\.?",
+        r"рассматривая\s+их\s+как\s+общую\s+рекомендацию,\s*а\s+не\s+подтвержд[её]нный\s+факт",
+    ]
+    for pattern in disclaimers:
+        text = re.sub(pattern, "", text, flags=re.I)
+
+    # 7) Нормализуем пробелы и пустые строки
+    text = text.replace("\u00a0", " ")
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+
+    # 8) Гарантируем пустую строку вокруг заголовков ##
+    text = re.sub(r"(?m)^(#{1,6}\s+.+)$", "\n\\1\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return text
+
+
 def _source_evidence(topic: dict) -> dict:
     return {
         "title": _as_text(topic.get("title")),
@@ -88,6 +131,7 @@ def _normalize(data: Any, provider: str, model: str) -> dict:
     if not headline and headlines:
         headline = headlines[0]
     article = _as_text(data.get("article_markdown"))
+    article = _clean_markdown_formatting(article)
     if not headline or not article:
         raise ValueError("AI не вернул обязательные поля статьи")
 
@@ -142,14 +186,15 @@ def _source_urls(topic: dict) -> list[str]:
 
 
 def _or_client():
-    # Outer retry logic below knows the difference between malformed JSON and
-    # a hard daily free-tier limit. SDK retries only multiplied 429 requests.
-    return OpenAI(api_key=OPENROUTER_API_KEY, base_url="https://foundation-models.api.cloud.ru/v1", timeout=120, max_retries=0)
+    return OpenAI(
+        api_key=OPENROUTER_API_KEY,
+        base_url="https://foundation-models.api.cloud.ru/v1",
+        timeout=120,
+        max_retries=0,
+    )
 
 
 def _or_call(model: str, messages: list[dict], temperature: float = 0.2):
-    # Reserve before the network call. OpenRouter counts failed free-tier
-    # attempts too, so a 429 must consume the same shared D1 budget as a 200.
     if not reserve():
         raise RuntimeError(
             "openrouter_free_tier_daily: shared D1 daily OpenRouter budget exhausted"
@@ -277,7 +322,6 @@ def _draft(topic: dict) -> dict:
 
 
 def _editor_input(data: dict) -> dict:
-    """Hide all provider/model history from every independent editorial request."""
     keys = (
         "headline", "headlines", "category", "article_markdown", "fact_check",
         "image_prompt", "source_urls", "commercial_intent", "source_evidence",
@@ -295,6 +339,7 @@ def _yandex_edit(data: dict) -> dict:
     )
     parsed = _yandex_json(prompt, "Независимый выпускающий редактор", temperature=0.12)
     return _merge_editor(data, parsed, "YandexGPT/IndependentEditor", YANDEX_MODEL)
+
 
 def _final_edit(data: dict, repair_notes: str = "") -> dict:
     prompt = final_editor_prompt(data, repair_notes)
@@ -331,7 +376,6 @@ def _final_edit(data: dict, repair_notes: str = "") -> dict:
 
 
 def _audit_input(data: dict) -> dict:
-    """Expose only publication content/evidence to an auditor, never provider history."""
     keys = (
         "headline", "headlines", "category", "article_markdown", "fact_check",
         "image_prompt", "source_urls", "commercial_intent", "source_evidence",
@@ -414,7 +458,7 @@ def _quality_audit(data: dict) -> dict:
 
 def _mechanical_quality_cleanup(data: dict) -> dict:
     """Fix only deterministic presentation defects without inventing facts."""
-    text = _as_text(data.get("article_markdown"))
+    text = _clean_markdown_formatting(_as_text(data.get("article_markdown")))
     headline = _as_text(data.get("headline"))
 
     replacements = [
@@ -442,9 +486,6 @@ def _mechanical_quality_cleanup(data: dict) -> dict:
             line = f"## {heading_text}" if heading_seen <= 8 else f"**{heading_text}**"
         lines.append(line)
 
-    # Детерминированно убираем дословно повторяющиеся абзацы
-    # (без учёта регистра и пунктуации), чтобы не тратить попытки ремонта
-    # и проходить quality_checker.
     cleaned_text = "\n".join(lines).strip()
     deduped_blocks = []
     seen_paragraphs = set()
@@ -468,7 +509,6 @@ def _mechanical_quality_cleanup(data: dict) -> dict:
 
 
 def _remove_unsupported_custom_topic_numbers(data: dict) -> dict:
-    """Delete complete sentences with figures invented for a source-free user brief."""
     evidence = data.get("source_evidence") if isinstance(data.get("source_evidence"), dict) else {}
     if _as_text(evidence.get("source")) != "Тема, предложенная пользователем":
         return data
@@ -500,7 +540,6 @@ def _remove_unsupported_custom_topic_numbers(data: dict) -> dict:
 
 
 def _source_free_final_rewrite(data: dict, topic: dict) -> dict:
-    """Rebuild a source-free custom brief coherently after factual sanitizing."""
     if _as_text(topic.get("source")) != "Тема, предложенная пользователем":
         return data
     payload = json.dumps(_editor_input(data), ensure_ascii=False)
@@ -586,13 +625,11 @@ def _repair(data: dict, topic: dict) -> dict:
     return data
 
 
-
 def _russian_word_count(text: str) -> int:
     return len(re.findall(r"\b[\wЁёА-Яа-я-]+\b", text or "", flags=re.U))
 
 
 def _fit_article_to_limits(data: dict) -> dict:
-    """Remove complete low-priority sentences when an otherwise ready article is slightly too long."""
     text = _as_text(data.get("article_markdown"))
     if _russian_word_count(text) <= MAX_ARTICLE_WORDS:
         return data
@@ -631,6 +668,7 @@ def _fit_article_to_limits(data: dict) -> dict:
     data["ai_stages"] = data.get("ai_stages", []) + ["Deterministic:final-length-fit"]
     return data
 
+
 def generate_article(topic):
     sources = _source_urls(topic)
     if not sources:
@@ -662,7 +700,6 @@ def generate_article(topic):
     return data
 
 
-# Compatibility aliases used by CI/tests.
 BASE_SYSTEM = EDITORIAL_SYSTEM
 _article_prompt = lambda topic: draft_prompt(topic, _source_urls(topic))
 _yandex_prompt = yandex_editor_prompt

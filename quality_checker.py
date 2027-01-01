@@ -60,6 +60,26 @@ def check_article(data, require_ai_audit=True):
         warnings.append(message)
         deductions += points
 
+    # --- Жёсткие проверки форматирования Markdown ---
+    if "\\n" in text or "\\r\\n" in text:
+        critical("В статье остались литеральные \\n вместо переносов строк", 25)
+    if re.search(r"(?im)^#{1,6}\s+лид\s*$", text):
+        critical("Лишний подзаголовок «Лид» (лид должен быть без заголовка)", 12)
+    if re.search(r"(?m)^\s*---+\s*$", text):
+        critical("В тексте остались горизонтальные разделители ---", 10)
+    if re.search(r"(?im)^\s*\*\*факт[\s\-‑–—]*чек[:\s]*\*\*", text):
+        critical("Служебный блок **Факт-чек** попал в тело статьи", 15)
+    if re.search(r"(?m)^##\s+\d+[.)]\s+", text):
+        warn("В подзаголовках осталась нумерация (## 1. и т.п.)", 6)
+    if re.search(
+        r"общую\s+рекомендацию,\s*а\s+не\s+подтвержд[её]нный\s+факт|"
+        r"общая\s+рекомендация,\s*а\s+не\s+(?:как\s+)?подтвержд[её]нный\s+факт",
+        text,
+        re.I,
+    ):
+        critical("В тексте остались редакционные мета-оговорки про «общую рекомендацию»", 15)
+
+    # --- Объём ---
     if words < MIN_ARTICLE_WORDS:
         critical(f"Мало слов: {words}", 20)
     elif words < 1000:
@@ -69,6 +89,7 @@ def check_article(data, require_ai_audit=True):
     elif words > 1350:
         warn(f"Объём близок к верхней границе: {words}", 3)
 
+    # --- Заголовок ---
     if not (35 <= len(headline) <= 110):
         critical("Заголовок вне профессионального диапазона длины", 10)
     if re.search(r"[!]{2,}|\?{2,}|\b(шок|сенсац|секрет,? который|вы не поверите)\b", headline, re.I):
@@ -76,15 +97,17 @@ def check_article(data, require_ai_audit=True):
     if re.search(r"\b(100\s*%|гарантированно|точно лучший|самый лучший|никогда|всегда)\b", headline, re.I):
         critical("Заголовок содержит абсолютное обещание", 15)
 
+    # --- Структура ---
     if not (5 <= len(headings) <= 8):
         critical(f"Нужно 5–8 содержательных подзаголовков, сейчас: {len(headings)}", 15)
     normalized_headings = [re.sub(r"\W+", " ", h.lower()).strip() for h in headings]
     if len(normalized_headings) != len(set(normalized_headings)):
         critical("Есть повторяющиеся подзаголовки", 10)
 
-    # Accept ASCII hyphen, spaces and typographic Unicode dashes/hyphens
-    # between "чек" and "лист". Generated Russian copy often uses U+2011/U+2013.
-    checklist_present = bool(re.search(r"чек(?:\s|[-‐‑‒–—―])*лист|что проверить|порядок проверки|проверьте по пунктам", text, re.I))
+    checklist_present = bool(re.search(
+        r"чек(?:\s|[-‐‑‒–—―])*лист|что проверить|порядок проверки|проверьте по пунктам",
+        text, re.I
+    ))
     if not checklist_present:
         critical("Нет отдельного практического чек-листа", 15)
 
@@ -92,6 +115,7 @@ def check_article(data, require_ai_audit=True):
     if not risk_block_present:
         critical("Нет явного блока ошибок/рисков/переплаты", 12)
 
+    # --- Факт-чек и источники ---
     if len(fact_check) < 3:
         critical("Недостаточно пунктов fact-check", 15)
     if any(not item.lower().startswith("проверить:") for item in fact_check):
@@ -103,6 +127,7 @@ def check_article(data, require_ai_audit=True):
     if not image_prompt or len(image_prompt) < 35:
         critical("Нет полноценного image_prompt", 10)
 
+    # --- Абсолюты и клише ---
     forbidden = r"\b(100\s*%|гарантированно|точно лучший|самый лучший|никогда|всегда)\b"
     if re.search(forbidden, text, re.I):
         critical("Есть абсолютные утверждения", 18)
@@ -128,10 +153,12 @@ def check_article(data, require_ai_audit=True):
     if re.search(r"\bтребует проверки\b|\bуточнить источник\b|\bнужен источник\b|\bфакт не проверен\b", text, re.I):
         critical("В опубликованном тексте остались редакционные пометки о непроверенных фактах", 18)
 
+    # --- Повторы абзацев ---
     normalized_paragraphs = [re.sub(r"\W+", " ", p.lower()).strip() for p in paragraphs]
     if len(normalized_paragraphs) != len(set(normalized_paragraphs)):
         critical("Обнаружены дословно повторяющиеся абзацы", 15)
 
+    # --- Читаемость ---
     long_paragraphs = [p for p in paragraphs if _word_count(p) > 130]
     if len(long_paragraphs) >= 2:
         warn("Есть несколько перегруженных длинных абзацев", 4)
@@ -147,6 +174,7 @@ def check_article(data, require_ai_audit=True):
         if common >= 5:
             warn("Слишком однообразные начала предложений", 4)
 
+    # --- AI-аудит ---
     if require_ai_audit:
         if not audit:
             critical("Нет независимого AI-аудита качества", 25)
