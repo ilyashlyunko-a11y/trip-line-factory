@@ -30,13 +30,15 @@ TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '').strip()
 ARTICLES_PER_DAY = max(1, int(os.getenv('ARTICLES_PER_DAY', '3')))
 OPENROUTER_DAILY_LIMIT = max(1, int(os.getenv('OPENROUTER_DAILY_LIMIT', '50')))
 TIMEZONE = os.getenv('TIMEZONE', 'Europe/Moscow').strip()
-CHANNEL_NAME = 'Авто без переплаты'
+CHANNEL_NAME = 'Trip Line'
 MIN_ARTICLE_WORDS = int(os.getenv('MIN_ARTICLE_WORDS', '900'))
 MAX_ARTICLE_WORDS = int(os.getenv('MAX_ARTICLE_WORDS', '1400'))
 SCHEDULE_HOURS = tuple(int(x) for x in os.getenv('SCHEDULE_HOURS', '6,12,18').split(',') if x.strip())
 RSS_SOURCES = [x.strip() for x in os.getenv(
     'RSS_SOURCES',
-    'https://www.drom.ru/export/xml/news.rss,https://www.drom.ru/export/xml/reviews.rss'
+    'https://freenewsapi.ai/v1/rss?host=www.tourprom.ru&size=50&api_key=YOUR_KEY,'
+    'http://tourdom.ru/rss/,'
+    'https://mag.russpass.ru/rss/'  # если у них есть RSS
 ).split(',') if x.strip()]
 
 DB_PATH = DATA_DIR / 'factory.db'
