@@ -441,7 +441,28 @@ def _mechanical_quality_cleanup(data: dict) -> dict:
             heading_seen += 1
             line = f"## {heading_text}" if heading_seen <= 8 else f"**{heading_text}**"
         lines.append(line)
-    data["article_markdown"] = "\n".join(lines).strip()
+
+    # Детерминированно убираем дословно повторяющиеся абзацы
+    # (без учёта регистра и пунктуации), чтобы не тратить попытки ремонта
+    # и проходить quality_checker.
+    cleaned_text = "\n".join(lines).strip()
+    deduped_blocks = []
+    seen_paragraphs = set()
+    for block in re.split(r"\n\s*\n", cleaned_text):
+        stripped = block.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            deduped_blocks.append(stripped)
+            continue
+        norm = re.sub(r"\W+", " ", stripped.lower()).strip()
+        if norm and norm in seen_paragraphs:
+            continue
+        if norm:
+            seen_paragraphs.add(norm)
+        deduped_blocks.append(stripped)
+
+    data["article_markdown"] = "\n\n".join(deduped_blocks).strip()
     data["headline"] = headline.strip()
     return data
 
