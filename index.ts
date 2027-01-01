@@ -341,11 +341,12 @@ async function handleFinalizeCommand(env: Env, chat: string, text: string) {
     return send(env, chat, `⚠️ Набор #${batch.id} имеет статус «${batch.status}». Пересобрать пакет можно только для approved-набора. Сначала одобри его в сообщении с картинками.`, mainMenu());
   }
 
-  const dispatched = await dispatchWorkflow(env, "finalize-image-package.yml", {
+    const dispatched = await dispatchWorkflow(env, "finalize-image-package.yml", {
     article_id: String(articleId),
     batch_id: String(batch.id),
     source_run_id: String(batch.source_run_id || ""),
     artifact_name: String(batch.artifact_name || ""),
+    force_resend: "true",
   });
 
   if (!dispatched.ok) {
