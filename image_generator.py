@@ -146,7 +146,6 @@ def _key_visual_entities_en(text: str) -> list[str]:
         (("слон", "слона", "слоны", "слонов"), "Asian elephant in a realistic Thai resort setting"),
         (("обезьян",), "wild macaque monkeys"),
         (("крокодил",), "crocodile in a natural river/enclosure"),
-        (("дикая природа", "дикой природе", "животн"), "local wildlife in natural habitat"),
         (("пляж",), "tropical sandy beach with clear water"),
         (("фуршет", "бутерброд", "террас", "новогодний стол"), "resort open-air terrace buffet table"),
         (("храм", "пагод"), "Thai Buddhist temple architecture"),
@@ -161,41 +160,39 @@ def _key_visual_entities_en(text: str) -> list[str]:
     return found
 
 
-def _geo_guard(text: str) -> str:
-    """Hard geography guard to stop European/Mediterranean hallucinations for Asia."""
+def _geo_guard(text: str, headline: str = "") -> str:
+    """Hard geography guard; only apply if country is central to the article."""
+    h = (headline or "").lower()
     t = (text or "").lower()
-    asia = any(k in t for k in (
+    asia_keys = (
         "таиланд", "пхукет", "паттай", "бангкок", "самуи", "краби", "пхи-пхи",
         "вьетнам", "нячанг", "муйне", "фантьет", "бали", "индонези"
-    ))
-    europe = any(k in t for k in (
+    )
+    europe_keys = (
         "итали", "испани", "франци", "греци", "хорват", "черногори",
         "адриатик", "дубровник", "средиземн"
-    ))
-    if asia and not europe:
+    )
+    asia_headline = any(k in h for k in asia_keys)
+    europe_headline = any(k in h for k in europe_keys)
+    if asia_headline and not europe_headline:
         return (
             "Southeast Asia, Thailand tropical resort environment: Thai architecture, palm trees, "
             "tropical vegetation, tuk-tuks, longtail boats. Strictly NO European or Mediterranean stone towns, "
             "NO Croatian/Dubrovnik-style old towns, NO Gothic or Medieval European streets."
         )
-    if europe:
+    if europe_headline and not asia_headline:
+        return "Mediterranean/European coastal or city setting matching the named destination; no tropical Asian styling."
+    asia_count = sum(t.count(k) for k in asia_keys)
+    europe_count = sum(t.count(k) for k in europe_keys)
+    if asia_count >= 3 and europe_count == 0:
+        return (
+            "Southeast Asia, Thailand tropical resort environment: Thai architecture, palm trees, "
+            "tropical vegetation, tuk-tuks, longtail boats. Strictly NO European or Mediterranean stone towns, "
+            "NO Croatian/Dubrovnik-style old towns, NO Gothic or Medieval European streets."
+        )
+    if europe_count >= 3 and asia_count == 0:
         return "Mediterranean/European coastal or city setting matching the named destination; no tropical Asian styling."
     return "Plausible local environment matching the named destination."
-
-
-def _article_sections(article_markdown: str) -> list[dict]:
-    """Return numbered article sections so every visual can cite its editorial source."""
-    matches = list(re.finditer(r"^##\s+(.+?)\s*$", article_markdown or "", re.M))
-    sections = []
-    for index, match in enumerate(matches):
-        end = matches[index + 1].start() if index + 1 < len(matches) else len(article_markdown or "")
-        body = (article_markdown or "")[match.end():end].strip()
-        sections.append({
-            "index": index + 1,
-            "heading": match.group(1).strip(),
-            "body": body[:1800],
-        })
-    return sections
 
 
 def _extract_json_object(text: str):
@@ -395,7 +392,7 @@ def editorial_prompts(
     subjects = _travel_mentions(context)
     subjects_en = [_place_en(s) for s in subjects]
     entities = _key_visual_entities_en(context)
-    geo_guard = _geo_guard(context)
+    geo_guard = _geo_guard(context, headline)
     comparison_words = re.search(
         r"\b(сравнен|сравнива|против|versus|\bvs\b|что выбрать|или)\b",
         context,
@@ -406,8 +403,9 @@ def editorial_prompts(
     )
 
     rules = (
-        "Photorealistic editorial travel photography, realistic architecture, landscapes, hotel interiors, "
+        "Photorealistic editorial travel photography, realistic architecture, landscapes, interiors, "
         "food and people when appropriate, natural daylight and seasonal weather, 16:9 composition. "
+        "Single continuous photograph, one frame only, no diptych, no collage, no side-by-side split. "
         f"GEOGRAPHY GUARD: {geo_guard} "
         + (f"MANDATORY VISUAL ENTITIES: {'; '.join(entities[:3])}. " if entities else "")
         + "No readable text, signs, maps, logos, watermark, collage, split screen or fantasy elements. "
@@ -487,22 +485,22 @@ def editorial_prompts(
         return planned
 
     loc = subjects_en[0] if subjects_en else (headline or "the destination").strip()[:120]
-    if entities:
+    if entities and entities[0] != "local wildlife in natural habitat":
         primary = entities[0]
         scenes = [
-            f"Hero travel photo: {primary}, located in {loc}, natural daylight, documentary composition.",
-            f"Accommodation scene in {loc}: hotel exterior or terrace, local architecture, natural light.",
-            f"Resort buffet terrace scene in {loc}: food table, staff and guests; {primary} visible in background where appropriate.",
-            f"Local street or transport scene in {loc}: authentic tuk-tuks, boats or local vehicles, strictly no European architecture.",
-            f"Tourist planning scene in {loc}: traveler with documents and luggage, natural light, editorial travel photo.",
+            f"Travel preparation scene: documents, tickets, and suitcase on a table in {loc}, natural light, editorial travel photography.",
+            f"Traveler checking weather forecast and maps on a smartphone or laptop in {loc}, natural light.",
+            f"Scene featuring {primary} in {loc}, natural daylight, documentary composition.",
+            f"Bank cards and cash in local currency on a table in {loc}, natural light.",
+            f"Street scene with local transport and safety signs in {loc}, natural light.",
         ]
     else:
         scenes = [
-            "Hero travel view: scenic exterior or landscape of the destination in soft natural daylight, editorial travel photography.",
-            "Hotel or accommodation scene: exterior facade or welcoming lobby/terrace with realistic architecture and natural light.",
-            "Local street, promenade or landmark view: authentic atmosphere, pedestrians and regional details without readable signs.",
-            "Nature or seasonal landscape around the destination: plausible weather, calm documentary composition.",
-            "Practical tourist scene: traveler with suitcase checking in or exploring the location, natural light, editorial photojournalism.",
+            "Travel preparation scene: documents, tickets, and suitcase on a table, natural light, editorial travel photography.",
+            "Traveler checking weather forecast and maps on a smartphone or laptop, natural light.",
+            "Pharmacy or first-aid kit with medications and insurance documents, natural light.",
+            "Bank cards and cash in local currency on a table, natural light.",
+            "Street scene with local transport and safety signs, natural light.",
         ]
     return [rules + continuity + scene for scene in scenes[:count]]
 

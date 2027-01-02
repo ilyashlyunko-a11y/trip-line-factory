@@ -105,11 +105,22 @@ def _subject_label(headline: str) -> str:
     return text[:90] or 'Направление из материала'
 
 
-def _detect_place_in(text: str) -> str:
-    low = (text or '').lower()
+def _detect_place_in(text: str, headline: str = "") -> str:
+    h = (headline or "").lower()
     for ru, phrase in _PLACE_IN.items():
-        if ru in low:
+        if ru in h:
             return phrase
+    t = (text or "").lower()
+    counts = {}
+    for ru, phrase in _PLACE_IN.items():
+        c = t.count(ru)
+        if c:
+            counts[phrase] = c
+    if not counts:
+        return ""
+    best_phrase, best_count = max(counts.items(), key=lambda x: x[1])
+    if best_count >= 3:
+        return best_phrase
     return ""
 
 
@@ -181,11 +192,16 @@ def _caption_from_prompt(prompt: str, place_in: str, index: int) -> str:
     return f"Заключительный кадр {loc}: общий вид и атмосфера места."
 
 
+def _extract_section_from_prompt(prompt: str) -> str:
+    m = re.search(r"Editorial source section:\s*(.+?)\.\s", prompt or "")
+    return m.group(1).strip() if m else ""
+
+
 def _captions(headline: str, image_count: int, *, article_markdown: str = "", candidates: list[dict] | None = None) -> list[str]:
     """Captions tied to each image's actual section/scene, never repeating the whole headline."""
     candidates = list(candidates or [])
     combined = f"{headline}\n{article_markdown}"
-    place_in = _detect_place_in(combined)
+    place_in = _detect_place_in(combined, headline)
     fallback_subject = _subject_label(headline)
 
     prompts = []
@@ -193,7 +209,10 @@ def _captions(headline: str, image_count: int, *, article_markdown: str = "", ca
     for idx in range(image_count):
         item = candidates[idx] if idx < len(candidates) and isinstance(candidates[idx], dict) else {}
         prompts.append(str(item.get("prompt") or item.get("image_prompt") or "").strip())
-        sections.append(str(item.get("section_heading") or item.get("heading") or "").strip())
+        section = str(item.get("section_heading") or item.get("heading") or "").strip()
+        if not section:
+            section = _extract_section_from_prompt(str(item.get("prompt") or ""))
+        sections.append(section)
 
     unique_prompts = {p.lower() for p in prompts if p}
     use_prompts = len(unique_prompts) > 1
