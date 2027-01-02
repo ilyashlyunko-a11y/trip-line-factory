@@ -735,6 +735,13 @@ def generate_article(topic):
     if not sources:
         raise ValueError("Тема без реального URL источника не допускается в production")
 
+    data = _draft(topic)
+    data = _yandex_edit(data)
+    data["source_urls"] = sources
+    data["source_evidence"] = _source_evidence(topic)
+    data = _final_edit(data)
+    data["source_urls"] = sources
+    data["source_evidence"] = _source_evidence(topic)
     data = _repair(data, topic)
     data["source_urls"] = sources
     data["source_evidence"] = _source_evidence(topic)
