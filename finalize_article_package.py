@@ -75,6 +75,12 @@ _SCENE_MARKERS = (
     "Local street, promenade or landmark view",
     "Tourist planning scene",
     "Practical tourist scene",
+    "Travel preparation scene",
+    "Traveler checking weather forecast",
+    "Pharmacy or first-aid kit",
+    "Bank cards and cash",
+    "Street scene with local transport",
+    "Scene featuring",
 )
 
 
@@ -125,8 +131,11 @@ def _detect_place_in(text: str, headline: str = "") -> str:
 
 
 def _scene_part(prompt: str) -> str:
-    """Return only the scene description, without shared guard/continuity rules."""
+    """Return only the scene description, without shared guard/continuity rules or section prefix."""
     p = prompt or ""
+    m = re.search(r"Editorial source section:\s*(.+?)\.\s", p)
+    if m:
+        return p[m.end():]
     for marker in _SCENE_MARKERS:
         idx = p.find(marker)
         if idx >= 0:
@@ -134,62 +143,75 @@ def _scene_part(prompt: str) -> str:
     return p
 
 
+def _with_loc(text: str, place_in: str) -> str:
+    """Append location phrase only if a main location was actually detected."""
+    if place_in:
+        return f"{text} {place_in}.".replace("  ", " ")
+    return f"{text}."
+
+
 def _caption_from_section(section: str, place_in: str) -> str:
     s = (section or "").strip()
-    loc = place_in or "в выбранной локации"
     if not s:
-        return f"Практический кадр {loc}: детали, влияющие на комфорт и бюджет."
-    return f"Раздел «{s}»: иллюстрация к рекомендациям {loc}."
+        return _with_loc("Практический кадр из поездки: детали, влияющие на комфорт и бюджет", place_in)
+    if place_in:
+        return f"Раздел «{s}»: иллюстрация к рекомендациям {place_in}."
+    return f"Раздел «{s}»: практическая иллюстрация к рекомендациям."
 
 
 def _caption_from_prompt(prompt: str, place_in: str, index: int) -> str:
     p = (prompt or "").strip()
-    loc = place_in or "в выбранной локации"
-
-    # 1) Если промпт привязан к разделу статьи — используем название раздела
-    m = re.search(r"Editorial source section:\s*(.+?)\.\s", p)
-    if m:
-        return _caption_from_section(m.group(1).strip(), place_in)
-
-    # 2) Иначе работаем только с "сценой", без общих правил
     low = _scene_part(p).lower()
 
+    if "vaccin" in low or "привив" in low or "certificate" in low or "сертификат" in low:
+        return _with_loc("Документы и сертификаты о прививках: что проверить перед поездкой", place_in)
+    if "passport" in low or "паспорт" in low:
+        return _with_loc("Паспорт и документы: что подготовить до выезда", place_in)
+    if "bank card" in low or "bank cards" in low or "cash" in low or "наличн" in low:
+        return _with_loc("Финансовый резерв: банковские карты и наличные на случай блокировки", place_in)
+    if "insurance" in low or "страхов" in low or "policy" in low or "полис" in low:
+        return _with_loc("Медицинская страховка: что проверить в полисе до выезда", place_in)
+    if "pharmacy" in low or "first-aid" in low or "first aid" in low or "аптечк" in low or "лекарств" in low:
+        return _with_loc("Аптечка и лекарства: что взять с собой в поездку", place_in)
+    if "weather" in low or "forecast" in low or "прогноз" in low:
+        return _with_loc("Проверка прогноза погоды: как спланировать поездку заранее", place_in)
+    if "smartphone" in low or "laptop" in low or "phone" in low or "смартфон" in low or "ноутбук" in low:
+        return _with_loc("Проверка билетов и прогноза через смартфон: что уточнить до выезда", place_in)
+    if "safety sign" in low or "warning" in low or "rules" in low or "правила" in low or "знаки" in low or "безопасн" in low:
+        return _with_loc("Безопасность на месте: правила, знаки и меры предосторожности", place_in)
+    if "suitcase" in low or "luggage" in low or "багаж" in low or "чемодан" in low:
+        return _with_loc("Сборы в поездку: багаж, документы и чек-лист перед выездом", place_in)
     if "elephant" in low or "слон" in low:
-        if "buffet" in low or "terrace" in low or "фуршет" in low or "террас" in low:
-            return f"Слон у открытой террасы отеля {loc}: наглядный пример близости дикой природы и курортной зоны."
-        return f"Дикая природа рядом с курортом {loc}: слон в естественной среде, которую важно учитывать при выборе жилья."
+        return _with_loc("Слон рядом с курортной зоной: как соблюдать правила безопасности", place_in)
     if "monkey" in low or "обезьян" in low:
-        return f"Обезьяны рядом с курортной зоной {loc}: почему важно соблюдать правила поведения и не кормить животных."
+        return _with_loc("Обезьяны рядом с курортом: почему важно не кормить животных", place_in)
     if "crocodile" in low or "крокодил" in low:
-        return f"Водоём и дикая фауна {loc}: что проверить перед прогулкой у воды."
+        return _with_loc("Водоём и дикая фауна: что проверить перед прогулкой у воды", place_in)
     if "beach" in low or "пляж" in low or "sandy" in low:
-        return f"Пляжная зона {loc}: как выбрать безопасный и удобный участок для отдыха."
+        return _with_loc("Пляжная зона: как выбрать безопасный и удобный участок для отдыха", place_in)
     if "temple" in low or "храм" in low or "buddhist" in low:
-        return f"Храмовая архитектура {loc}: детали маршрута и правила посещения."
+        return _with_loc("Храмовая архитектура: детали маршрута и правила посещения", place_in)
     if "tuk-tuk" in low or "street market" in low or "market" in low or "street" in low or "рынок" in low or "улиц" in low:
-        return f"Городская среда и транспорт {loc}: местный колорит и практичные способы передвижения."
+        return _with_loc("Городская среда и транспорт: местный колорит и способы передвижения", place_in)
     if "longtail" in low or "boat" in low or "лодк" in low or "катер" in low:
-        return f"Водный транспорт и побережье {loc}: как планировать прогулки и переезды."
+        return _with_loc("Водный транспорт и побережье: как планировать прогулки и переезды", place_in)
     if "buffet" in low or "food table" in low or "terrace" in low or "фуршет" in low or "террас" in low:
-        return f"Открытая терраса и питание {loc}: как избежать лишних расходов и неприятных сюрпризов."
-    if "luggage" in low or "documents" in low or "traveler" in low or "tourist" in low or "турист" in low:
-        return f"Подготовка к поездке {loc}: документы, багаж и чек-лист перед выездом."
+        return _with_loc("Открытая терраса и питание: как избежать лишних расходов", place_in)
     if "hotel" in low or "resort" in low or "accommodation" in low or "отель" in low or "жиль" in low:
-        return f"Размещение {loc}: на что смотреть при выборе отеля и проверке правил проживания."
+        return _with_loc("Размещение: на что смотреть при выборе отеля", place_in)
     if "nature" in low or "landscape" in low or "forest" in low or "mountain" in low or "природ" in low:
-        return f"Природа и сезонные особенности {loc}: что учитывать при планировании прогулок."
+        return _with_loc("Природа и сезонные особенности: что учитывать при планировании прогулок", place_in)
     if "scenic" in low or "hero" in low or "общий вид" in low:
-        return f"Общий вид {loc}: атмосфера и детали, которые помогают представить поездку."
+        return _with_loc("Общий вид и атмосфера места: детали, которые помогают представить поездку", place_in)
 
-    if index == 1:
-        return f"Общий вид {loc}: атмосфера и детали, которые помогают представить поездку."
-    if index == 2:
-        return f"Инфраструктура и окружение {loc}: что важно проверить до бронирования."
-    if index == 3:
-        return f"Практический кадр из поездки {loc}: сезонные особенности и комфорт путешественника."
-    if index == 4:
-        return f"Детали маршрута {loc}: на что обратить внимание при планировании."
-    return f"Заключительный кадр {loc}: общий вид и атмосфера места."
+    defaults = [
+        "Подготовка к поездке: документы, билеты и чек-лист перед выездом",
+        "Практический кадр из поездки: детали, которые влияют на комфорт и бюджет",
+        "Поездка без лишних расходов: типичные ошибки и как их избежать",
+        "Сезонные особенности поездки: что учесть заранее",
+        "Безопасность и комфорт в путешествии: итоговый взгляд",
+    ]
+    return _with_loc(defaults[(index - 1) % len(defaults)], place_in)
 
 
 def _extract_section_from_prompt(prompt: str) -> str:
@@ -198,11 +220,10 @@ def _extract_section_from_prompt(prompt: str) -> str:
 
 
 def _captions(headline: str, image_count: int, *, article_markdown: str = "", candidates: list[dict] | None = None) -> list[str]:
-    """Captions tied to each image's actual section/scene, never repeating the whole headline."""
+    """Captions tied to each image's actual scene first, then section, then neutral fallback."""
     candidates = list(candidates or [])
     combined = f"{headline}\n{article_markdown}"
     place_in = _detect_place_in(combined, headline)
-    fallback_subject = _subject_label(headline)
 
     prompts = []
     sections = []
@@ -225,26 +246,18 @@ def _captions(headline: str, image_count: int, *, article_markdown: str = "", ca
             captions.append(explicit_caption[:220])
             continue
 
-        # Приоритет — раздел статьи, к которому привязана картинка
-        if sections[idx]:
-            captions.append(_caption_from_section(sections[idx], place_in))
-            continue
-
-        # Иначе — по уникальному промпту сцены
+        # Приоритет — сцена из уникального промпта
         if use_prompts and prompts[idx]:
             captions.append(_caption_from_prompt(prompts[idx], place_in, idx + 1))
             continue
 
-        # Fallback (старый батч с одинаковыми/пустыми промптами): разнообразим по индексу
-        loc = place_in or fallback_subject or "в выбранной локации"
-        templates = [
-            f"Общий вид {loc}: атмосфера и детали, которые помогают представить поездку в реальных условиях.",
-            f"Окружение и инфраструктура {loc}: что важно проверить до бронирования.",
-            f"Практический кадр {loc}: сезонные особенности и комфорт путешественника.",
-            f"Детали маршрута {loc}: на что обратить внимание при планировании.",
-            f"Заключительный кадр {loc}: общий вид и атмосфера места.",
-        ]
-        captions.append(templates[idx % len(templates)])
+        # Если промптов нет или они одинаковые — раздел статьи
+        if sections[idx]:
+            captions.append(_caption_from_section(sections[idx], place_in))
+            continue
+
+        # Финальный fallback — нейтральная подпись по индексу
+        captions.append(_caption_from_prompt("", place_in, idx + 1))
 
     return captions
 
