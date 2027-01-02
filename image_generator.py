@@ -195,6 +195,22 @@ def _geo_guard(text: str, headline: str = "") -> str:
     return "Plausible local environment matching the named destination."
 
 
+def _article_sections(article_markdown: str) -> list[dict]:
+    """Return numbered article sections so every visual can cite its editorial source."""
+    matches = list(re.finditer(r"^##\s+(.+?)\s*$", article_markdown or "", re.M))
+    sections = []
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(article_markdown or "")
+        body = (article_markdown or "")[match.end():end].strip()
+        sections.append({
+            "index": index + 1,
+            "heading": match.group(1).strip(),
+            "body": body[:1800],
+        })
+    return sections
+
+
+
 def _extract_json_object(text: str):
     raw = (text or "").strip()
     if raw.startswith("```"):
