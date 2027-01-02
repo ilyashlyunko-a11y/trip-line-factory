@@ -273,17 +273,23 @@ MANDATORY VISUAL ENTITIES (if any):
 ARTICLE SECTIONS:
 {json.dumps(sections, ensure_ascii=False)}
 
-RULES:
+LOCATION RULES:
+- Use a specific country/city/hotel ONLY if it is the main subject in the HEADLINE or appears at least 3 times in the article.
+- NEVER use a location that is mentioned only once in passing (as an example or news mention).
+- If the article is a general practical guide without a central destination, DO NOT invent any destination (no Croatia, no Thailand, no Mexico). Use neutral topic-specific scenes: travel documents, vaccination certificates, bank cards and cash, insurance policy, pharmacy/first-aid kit, weather forecast, street safety signs, suitcase, passport.
+- One prompt = one scene = one location. Never describe two locations or two scenes in one prompt.
+- Do not ask for side-by-side comparison, collage, diptych or split screen.
+
+CONTENT RULES:
 - Every scene must illustrate a concrete situation from one listed section, not a generic landscape.
 - Use different section_index values whenever the article has enough sections.
-- The action, location, season and travel scenario must agree with that section's text.
+- The action and context must agree with that section's text.
 - {comparison_rule}
-- Every scene must respect the GEOGRAPHY GUARD. Never replace the named destination with a generic or European/Mediterranean town.
-- If MANDATORY VISUAL ENTITIES are present, at least {min(2, count)} scenes must clearly show one of them in a realistic context (for example, an elephant near a Thai resort terrace).
+- If MANDATORY VISUAL ENTITIES are present, at least {min(2, count)} scenes must clearly show one of them in a realistic context.
 - Do not add another city, hotel, natural disaster, extreme weather or activity absent from the article.
 - Photorealistic editorial travel photography, natural light, plausible environment where relevant.
 - No readable text, logos, watermark, invented signs, collage, split screen or fantasy elements.
-- Show architecture, interiors, landscapes, food, luggage or people when appropriate to the section.
+- Show documents, interiors, landscapes, food, luggage or people when appropriate to the section.
 
 Return only JSON:
 {{"scenes":[{{"section_index":1,"prompt":"English visual description"}}]}}
@@ -405,17 +411,28 @@ def editorial_prompts(
     """Build five subject-aware travel editorial scenes without another AI call."""
     count = max(1, min(5, int(count)))
     context = f"{headline}\n{article_markdown}"
-    subjects = _travel_mentions(context)
+    raw_subjects = _travel_mentions(context)
+    hl_low = (headline or "").lower()
+    ctx_low = context.lower()
+
+    def _is_main_place(subj: str) -> bool:
+        base = subj.split()[0].lower() if subj else ""
+        if not base:
+            return False
+        return base in hl_low or ctx_low.count(base) >= 3
+
+    subjects = [s for s in raw_subjects if _is_main_place(s)]
     subjects_en = [_place_en(s) for s in subjects]
     entities = _key_visual_entities_en(context)
     geo_guard = _geo_guard(context, headline)
     comparison_words = re.search(
-        r"\b(сравнен|сравнива|против|versus|\bvs\b|что выбрать|или)\b",
+        r"\b(сравнен|сравнива|против|versus|\bvs\b|что выбрать)\b",
         context,
         re.I,
     )
+    category_low = str(category or "").strip().lower()
     is_comparison = len(subjects_en) >= 2 and (
-        bool(comparison_words) or str(category or "").strip().lower() in {"сравнения", "что выбрать"}
+        bool(comparison_words) or category_low in {"сравнения", "что выбрать"}
     )
 
     rules = (
@@ -477,7 +494,7 @@ def editorial_prompts(
     elif entities:
         subject = entities[0]
     else:
-        subject = (headline or "the destination discussed in the article").strip()[:220]
+        subject = "travel preparation, documents, money, insurance and safety"
 
     continuity = (
         f"Main travel subject in every frame: the exact same {subject}. Keep architecture, nature, "
