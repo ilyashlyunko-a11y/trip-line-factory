@@ -688,23 +688,61 @@ def _fit_article_to_limits(data: dict) -> dict:
     return data
 
 
+def _final_expand_article(data: dict, topic: dict) -> dict:
+    """If article is shorter than MIN_ARTICLE_WORDS after repair, expand safely via LLM."""
+    text = _as_text(data.get("article_markdown"))
+    current_words = _russian_word_count(text)
+    if current_words >= MIN_ARTICLE_WORDS + 30:
+        return data
+
+    target = MIN_ARTICLE_WORDS + 120
+    payload = json.dumps(_editor_input(data), ensure_ascii=False)
+    prompt = f"""РОЛЬ: выпускающий редактор. Статья получилась короче нужного объёма ({current_words} слов, нужно минимум {MIN_ARTICLE_WORDS}).
+
+Расширь статью до {target} слов.
+
+ЖЁСТКИЕ УСЛОВИЯ:
+- НЕ добавляй новые факты, цифры, цены, даты, названия и статистику;
+- Расширяй только за счёт:
+  * более детальных объяснений «почему это важно» и «какой риск»;
+  * практических сценариев проверки;
+  * критериев сравнения вариантов;
+  * типичных ошибок и оговорок;
+- сохрани все текущие разделы ## и их порядок;
+- можешь добавить один новый раздел с практическим чек-листом, если его нет;
+- верни только валидный JSON с полями headline, headlines, category, article_markdown, fact_check, image_prompt, source_urls, commercial_intent.
+
+ТЕКУЩАЯ СТАТЬЯ (JSON):
+{payload}"""
+    try:
+        parsed = _yandex_json(prompt, "Расширение объёма", temperature=0.2)
+        expanded = _merge_editor(data, parsed, "YandexGPT/Expander", YANDEX_MODEL)
+        expanded["source_urls"] = _source_urls(topic)
+        expanded["source_evidence"] = _source_evidence(topic)
+        if _russian_word_count(expanded["article_markdown"]) > current_words:
+            log.info(
+                "FINAL_EXPAND_OK words_before=%s words_after=%s",
+                current_words, _russian_word_count(expanded["article_markdown"]),
+            )
+            return expanded
+    except Exception as exc:
+        log.warning("FINAL_EXPAND_FAILED reason=%s", exc)
+    return data
+
+
 def generate_article(topic):
     sources = _source_urls(topic)
     if not sources:
         raise ValueError("Тема без реального URL источника не допускается в production")
 
-    data = _draft(topic)
-    data = _yandex_edit(data)
-    data["source_urls"] = sources
-    data["source_evidence"] = _source_evidence(topic)
-    data = _final_edit(data)
-    data["source_urls"] = sources
-    data["source_evidence"] = _source_evidence(topic)
     data = _repair(data, topic)
     data["source_urls"] = sources
     data["source_evidence"] = _source_evidence(topic)
     data = _mechanical_quality_cleanup(data)
     data = _fit_article_to_limits(data)
+    data = _final_expand_article(data, topic)
+    data = _mechanical_quality_cleanup(data)
+    _quality_audit(data)
 
     final_quality = check_article(data, require_ai_audit=True)
     if not final_quality["ok"]:
